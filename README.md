@@ -12,9 +12,9 @@ files without switching applications. The interface and documentation are in Eng
 Get the Windows x64 installer from the
 [latest release](https://github.com/victorhmrod/MediaSuite/releases/latest):
 
-- **MediaSuite-1.5.0-setup.exe** installs for your user account by default, adds a
+- **MediaSuite-1.6.0-setup.exe** installs for your user account by default, adds a
   Start Menu shortcut, and supports uninstalling from Windows Settings.
-- **MediaSuite-1.5.0-win64.zip** is portable: extract it and run `MediaSuite.exe`.
+- **MediaSuite-1.6.0-win64.zip** is portable: extract it and run `MediaSuite.exe`.
 - **SHA256SUMS.txt** contains checksums for both downloads.
 
 Python and Qt are bundled. FFmpeg and FFprobe are included in the published
@@ -46,6 +46,10 @@ package. Some websites need Node.js or Deno on PATH. PDF, document, archive, and
   downloaded to a temporary folder and removed after conversion, so only the
   converted file is saved; audio outputs download just the audio stream, and a
   download that already has the chosen format is not converted again.
+- **Chrome extension:** download the page you are on from the toolbar button or
+  the right-click menu. Media Suite opens (or comes to the front) and starts the
+  download at once in the chosen format. Load the `chrome-extension` folder from
+  the install folder in `chrome://extensions` with **Load unpacked**.
 - **Update discovery:** automatically check GitHub releases at startup, with no
   token needed for this public repository, download a SHA-256-verified installer,
   and choose when to install. A read-only token in Settings is optional and only

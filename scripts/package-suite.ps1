@@ -37,5 +37,11 @@ Copy-Item -LiteralPath "$repo\LICENSE" -Destination "$output\LICENSE-AGPL.txt"
 Copy-Item -LiteralPath "$repo\suite\vendor\localflix\LICENSE" -Destination "$output\LICENSE-LocalFlix.txt"
 Copy-Item -LiteralPath "$repo\suite\vendor\magnify\LICENSE" -Destination "$output\LICENSE-MagnifyFactory.txt"
 Copy-Item -LiteralPath "$repo\THIRD_PARTY_NOTICES.md","$repo\suite\README.md" -Destination $output
+# The Chrome extension ships beside the app for "Load unpacked", and as a Web Store upload.
+$extension = Join-Path $output 'chrome-extension'
+if (Test-Path -LiteralPath $extension) { Remove-Item -LiteralPath $extension -Recurse -Force }
+Copy-Item -LiteralPath "$repo\extension" -Destination $extension -Recurse
+python "$repo\tools\package_extension.py" "$repo\dist"
+if ($LASTEXITCODE -ne 0) { throw 'Extension packaging failed.' }
 Compress-Archive -LiteralPath $output -DestinationPath "$repo\dist\MediaSuite-$version-win64.zip" -Force
 Write-Host "Ready: $output\MediaSuite.exe"

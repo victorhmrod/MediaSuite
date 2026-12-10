@@ -1,0 +1,89 @@
+:root {
+  --background: #0b0e13;
+  --surface: #12171f;
+  --raised: #1b232f;
+  --text: #eef4fc;
+  --muted: #9aa7b8;
+  --accent: #6bc7ff;
+}
+
+* { box-sizing: border-box; }
+
+html, body {
+  margin: 0;
+  overflow: hidden;
+  background: radial-gradient(circle at 75% 20%, #16324a 0%, var(--background) 55%);
+  color: var(--text);
+  font-family: "Segoe UI", system-ui, sans-serif;
+}
+
+.canvas {
+  width: 1280px;
+  height: 800px;
+  display: flex;
+  align-items: center;
+  gap: 56px;
+  padding: 0 64px;
+}
+
+.copy { width: 340px; flex: none; }
+.copy img { width: 64px; height: 64px; }
+.copy h1 { font-size: 40px; line-height: 1.15; margin: 24px 0 16px; font-weight: 700; }
+.copy p { font-size: 19px; line-height: 1.5; color: var(--muted); margin: 0; }
+.copy strong { color: var(--accent); font-weight: 600; }
+
+/* A generic browser window, so the popup is shown in context. */
+.browser {
+  position: relative;
+  width: 760px;
+  height: 600px;
+  background: var(--surface);
+  border: 1px solid var(--raised);
+  border-radius: 10px;
+  overflow: hidden;
+  box-shadow: 0 30px 80px rgba(0, 0, 0, 0.55);
+}
+.tabs { height: 38px; background: #090c10; display: flex; align-items: flex-end; padding: 0 12px; }
+.tab { background: var(--surface); color: var(--text); font-size: 13px; padding: 9px 18px; border-radius: 8px 8px 0 0; }
+.toolbar { height: 44px; display: flex; align-items: center; gap: 10px; padding: 0 12px; border-bottom: 1px solid var(--raised); }
+.address { flex: 1; height: 30px; border-radius: 15px; background: var(--raised); color: var(--muted); font-size: 13px; display: flex; align-items: center; padding: 0 14px; }
+.extension-button { width: 30px; height: 30px; border-radius: 6px; background: var(--raised); display: grid; place-items: center; outline: 2px solid var(--accent); }
+.extension-button img { width: 18px; height: 18px; }
+.page { padding: 20px 24px; }
+/* A drawn video frame stands in for real footage. */
+.video {
+  position: relative;
+  height: 390px;
+  border-radius: 6px;
+  overflow: hidden;
+  background: linear-gradient(180deg, #2b1d4f 0%, #8a3b6d 38%, #f2795a 62%, #ffc26b 74%, #3a2a3f 74.5%, #1c1626 100%);
+}
+.sun { position: absolute; left: 28%; top: 50%; width: 120px; height: 120px; border-radius: 50%; background: #ffe3a3; box-shadow: 0 0 80px 30px rgba(255, 196, 120, 0.55); }
+.play { position: absolute; left: 12px; bottom: 12px; width: 0; height: 0; border-left: 18px solid rgba(255, 255, 255, 0.9); border-top: 11px solid transparent; border-bottom: 11px solid transparent; }
+.page h2 { font-size: 18px; margin: 14px 0 4px; }
+.page p { margin: 0; color: var(--muted); font-size: 13px; }
+.popup {
+  position: absolute;
+  top: 88px;
+  right: 14px;
+  width: 320px;
+  height: 318px;
+  border: 0;
+  border-radius: 8px;
+  box-shadow: 0 16px 50px rgba(0, 0, 0, 0.7);
+}
+
+.window {
+  width: 760px;
+  border: 1px solid var(--raised);
+  border-radius: 8px;
+  overflow: hidden;
+  box-shadow: 0 30px 80px rgba(0, 0, 0, 0.55);
+}
+.window img { width: 100%; display: block; }
+.window.wide { width: 1152px; flex: none; }
+
+/* Title above a full-width capture, so the app's text stays readable. */
+.canvas.stacked { flex-direction: column; align-items: flex-start; justify-content: center; gap: 28px; }
+.canvas.stacked .copy { width: auto; }
+.canvas.stacked .copy h1 { margin: 0 0 8px; }

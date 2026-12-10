@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <header>
+    <img src="icons/icon-32.png" alt="" width="24" height="24">
+    <span data-i18n="extName"></span>
+  </header>
+  <main>
+    <p id="title" class="title"></p>
+    <p id="host" class="muted"></p>
+    <label for="format" data-i18n="formatLabel"></label>
+    <select id="format"></select>
+    <button id="download" type="button" data-i18n="download"></button>
+    <p id="status" class="status" role="status"></p>
+  </main>
+  <footer class="muted">
+    <span data-i18n="needsApp"></span>
+    <a href="https://github.com/victorhmrod/MediaSuite/releases/latest" target="_blank" rel="noopener" data-i18n="getApp"></a>
+  </footer>
+  <script src="launch.js"></script>
+  <script src="popup.js"></script>
+</body>
+</html>

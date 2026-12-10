@@ -1,0 +1,47 @@
+{
+  "extName": {
+    "message": "Media Suite Downloader"
+  },
+  "extDescription": {
+    "message": "Envia o vídeo ou áudio da página atual para o app Media Suite baixar e converter."
+  },
+  "actionTitle": {
+    "message": "Baixar com o Media Suite"
+  },
+  "menuDownload": {
+    "message": "Baixar com o Media Suite"
+  },
+  "menuDownloadAudio": {
+    "message": "Baixar áudio com o Media Suite (MP3)"
+  },
+  "formatLabel": {
+    "message": "Salvar como"
+  },
+  "keepFormat": {
+    "message": "Formato original"
+  },
+  "videoGroup": {
+    "message": "Vídeo"
+  },
+  "audioGroup": {
+    "message": "Áudio"
+  },
+  "download": {
+    "message": "Baixar"
+  },
+  "sent": {
+    "message": "Enviado ao Media Suite. Se o Chrome perguntar, escolha Abrir Media Suite."
+  },
+  "sendFailed": {
+    "message": "Não foi possível abrir o Media Suite. Verifique se ele está instalado."
+  },
+  "notAWebPage": {
+    "message": "Abra uma página com vídeo ou áudio para baixar."
+  },
+  "needsApp": {
+    "message": "Requer o Media Suite 1.6 ou mais recente neste computador."
+  },
+  "getApp": {
+    "message": "Baixar o Media Suite"
+  }
+}

@@ -1,6 +1,6 @@
 ; Media Suite Windows installer. Build with scripts/make-suite-release.ps1.
 #ifndef AppVersion
-  #define AppVersion "1.5.0"
+  #define AppVersion "1.6.0"
 #endif
 #ifndef SourceDir
   #define SourceDir "..\dist\MediaSuite-" + AppVersion
@@ -45,6 +45,13 @@ Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{
 
 [Files]
 Source: "{#SourceDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+
+[Registry]
+; mediasuite:// links from the browser extension open Media Suite with --open-link.
+Root: HKA; Subkey: "Software\Classes\mediasuite"; ValueType: string; ValueName: ""; ValueData: "URL:Media Suite"; Flags: uninsdeletekey
+Root: HKA; Subkey: "Software\Classes\mediasuite"; ValueType: string; ValueName: "URL Protocol"; ValueData: ""
+Root: HKA; Subkey: "Software\Classes\mediasuite\DefaultIcon"; ValueType: string; ValueName: ""; ValueData: """{app}\MediaSuite.exe"",0"
+Root: HKA; Subkey: "Software\Classes\mediasuite\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\MediaSuite.exe"" --open-link ""%1"""
 
 [Icons]
 Name: "{autoprograms}\Media Suite"; Filename: "{app}\MediaSuite.exe"

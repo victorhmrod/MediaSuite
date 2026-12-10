@@ -1,0 +1,47 @@
+{
+  "extName": {
+    "message": "Media Suite Downloader"
+  },
+  "extDescription": {
+    "message": "Send the video or audio on the current page to the Media Suite desktop app to download and convert it."
+  },
+  "actionTitle": {
+    "message": "Download with Media Suite"
+  },
+  "menuDownload": {
+    "message": "Download with Media Suite"
+  },
+  "menuDownloadAudio": {
+    "message": "Download audio with Media Suite (MP3)"
+  },
+  "formatLabel": {
+    "message": "Save as"
+  },
+  "keepFormat": {
+    "message": "Original format"
+  },
+  "videoGroup": {
+    "message": "Video"
+  },
+  "audioGroup": {
+    "message": "Audio"
+  },
+  "download": {
+    "message": "Download"
+  },
+  "sent": {
+    "message": "Sent to Media Suite. If Chrome asks, choose Open Media Suite."
+  },
+  "sendFailed": {
+    "message": "Could not open Media Suite. Make sure it is installed."
+  },
+  "notAWebPage": {
+    "message": "Open a page with a video or audio to download it."
+  },
+  "needsApp": {
+    "message": "Needs Media Suite 1.6 or newer on this computer."
+  },
+  "getApp": {
+    "message": "Get Media Suite"
+  }
+}

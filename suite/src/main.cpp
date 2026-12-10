@@ -1,4 +1,5 @@
 #include "ApplicationController.h"
+#include "BrowserLink.h"
 #include "MainWindow.h"
 #include "MpvBackend.h"
 #include "Theme.h"
@@ -12,6 +13,7 @@
 #include <QMessageBox>
 #include <QSurfaceFormat>
 #include <QTextStream>
+#include <QThread>
 #include <QTimer>
 #include <QToolButton>
 
@@ -74,6 +76,20 @@ int main(int argc, char* argv[])
     app.setWindowIcon(QIcon(QStringLiteral(":/icons/media-suite.png")));
     lf::ui::Theme::apply(app);
 
+    // A link from the browser extension goes to the Media Suite already open instead of a second window.
+    const QString browserLink = browserlink::linkFromArguments(app.arguments());
+    const bool primary = browserlink::claimPrimaryInstance();
+    if (!browserLink.isEmpty() && !primary) {
+        // The first copy may still be starting; give it a few seconds to listen.
+        for (int attempt = 0; attempt < 20; ++attempt) {
+            if (browserlink::forwardToRunningInstance(browserLink)) return 0;
+            QThread::msleep(250);
+        }
+    }
+    browserlink::Server linkServer;
+    if (primary) linkServer.listen();
+    browserlink::registerProtocolIfMissing(QCoreApplication::applicationFilePath());
+
     const QString dataDir = lf::ApplicationController::defaultDataDir();
     installLogging(dataDir);
 
@@ -105,6 +121,9 @@ int main(int argc, char* argv[])
         // before the controller tears down the engine.
         lf::ui::MainWindow window(controller, engine);
         window.show();
+        QObject::connect(&linkServer, &browserlink::Server::linkReceived, &window, [&window](const QString& link) { browserlink::open(window, link); });
+        if (!browserLink.isEmpty())
+            QTimer::singleShot(0, &window, [&window, browserLink] { browserlink::open(window, browserLink); });
         if (app.arguments().contains(QStringLiteral("--downloads")))
             window.findChild<QToolButton*>(QStringLiteral("nav_downloads"))->click();
         if (app.arguments().contains(QStringLiteral("--tools")))
@@ -113,7 +132,8 @@ int main(int argc, char* argv[])
             window.navigateTo(lf::ui::Page::Settings);
         // `--screenshot <png>`: render the window with Qt itself, then exit (docs / smoke test).
         const QStringList args = app.arguments();
-        if (const int i = int(args.indexOf(QStringLiteral("--screenshot"))); i >= 0 && i + 1 < args.size()) {
+        // Never from a browser link: a web page could choose where the file is written.
+        if (const int i = int(args.indexOf(QStringLiteral("--screenshot"))); browserLink.isEmpty() && i >= 0 && i + 1 < args.size()) {
             const QString target = args.at(i + 1);
             QTimer::singleShot(1500, &app, [&window, &app, target] {
                 window.grab().save(target);

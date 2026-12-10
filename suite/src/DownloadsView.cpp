@@ -684,14 +684,33 @@ void DownloadsView::OnDownloadCallback()
     m_settings.setValue(QStringLiteral("suite/conversionFormat"), m_format->currentData());
     m_settings.setValue(QStringLiteral("suite/height"), m_quality->currentData());
     m_settings.setValue(QStringLiteral("suite/autoImport"), m_autoImport->isChecked());
+    addDownload(m_searchedUrl, m_title->text(), m_format->currentData().toString(), m_quality->currentData().toInt(), m_playlist->isChecked());
+}
+
+void DownloadsView::enqueueBrowserDownload(const QUrl& url, const QString& title, const QString& format)
+{
+    if (!url.isValid() || (url.scheme() != QStringLiteral("https") && url.scheme() != QStringLiteral("http"))) return;
+    const QString directory = m_directory->text().trimmed();
+    if (directory.isEmpty() || !QDir::isAbsolutePath(directory) || !QDir().mkpath(directory)) {
+        m_message->setText(QStringLiteral("A download from the browser was not started: choose a valid download folder."));
+        return;
+    }
+    // Only formats this page offers; anything else keeps the downloaded format.
+    const QString target = m_format->findData(format) >= 0 ? format : QString();
+    addDownload(url.toString(QUrl::FullyEncoded), title.isEmpty() ? url.host() : title, target, 0, false);
+    m_message->setText(QStringLiteral("Download added from the browser."));
+}
+
+void DownloadsView::addDownload(const QString& url, const QString& title, const QString& format, int height, bool playlist)
+{
     auto* card = new DownloadCard({
-        {QStringLiteral("action"), QStringLiteral("download")}, {QStringLiteral("url"), m_searchedUrl},
-        {QStringLiteral("title"), m_title->text()}, {QStringLiteral("directory"), directory},
-        {QStringLiteral("audio"), false}, {QStringLiteral("height"), m_quality->currentData().toInt()},
-        {QStringLiteral("convertTo"), m_format->currentData().toString()},
-        {QStringLiteral("audioOnly"), magnify::core::FormatRegistry::instance().categoryOf(m_format->currentData().toString()) == magnify::core::FormatCategory::Audio},
+        {QStringLiteral("action"), QStringLiteral("download")}, {QStringLiteral("url"), url},
+        {QStringLiteral("title"), title}, {QStringLiteral("directory"), m_directory->text().trimmed()},
+        {QStringLiteral("audio"), false}, {QStringLiteral("height"), height},
+        {QStringLiteral("convertTo"), format},
+        {QStringLiteral("audioOnly"), magnify::core::FormatRegistry::instance().categoryOf(format) == magnify::core::FormatCategory::Audio},
         {QStringLiteral("cookies"), m_cookies->text().trimmed()},
-        {QStringLiteral("playlist"), m_playlist->isChecked()}, {QStringLiteral("autoImport"), m_autoImport->isChecked()}}, *m_converter, this);
+        {QStringLiteral("playlist"), playlist}, {QStringLiteral("autoImport"), m_autoImport->isChecked()}}, *m_converter, this);
     m_cards.append(card);
     m_jobs->addWidget(card);
     connect(card, &DownloadCard::stateChanged, this, &DownloadsView::OnQueueChangedCallback);

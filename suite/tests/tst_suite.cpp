@@ -1,4 +1,5 @@
 #include "ApplicationController.h"
+#include "BrowserLink.h"
 #include "DownloadsView.h"
 #include "MainWindow.h"
 #include "MpvBackend.h"
@@ -33,6 +34,8 @@
 #include <QStandardPaths>
 #include <QUuid>
 #include <QtTest>
+
+#include <future>
 
 class SuiteTest : public QObject {
     Q_OBJECT
@@ -94,6 +97,36 @@ private slots:
         });
         QTest::mouseClick(&menuButton, Qt::LeftButton);
         QTRY_COMPARE_WITH_TIMEOUT(selected.count(), 1, 1000);
+    }
+
+    void browserLinks()
+    {
+        const auto request = browserlink::parse(QStringLiteral("mediasuite://download?url=https%3A%2F%2Fwww.example.com%2Fwatch%3Fv%3Da%26t%3D1&format=MP3&title=%20A%20%20video%20"));
+        QVERIFY(request);
+        QCOMPARE(request->url.toString(), QStringLiteral("https://www.example.com/watch?v=a&t=1"));
+        QCOMPARE(request->format, QStringLiteral("mp3"));
+        QCOMPARE(request->title, QStringLiteral("A video"));
+        QVERIFY(browserlink::parse(QStringLiteral("mediasuite://download?url=https%3A%2F%2Fexample.com&format=..%5Cx"))->format.isEmpty());
+        for (const auto& rejected : {QStringLiteral("mediasuite://download?url=file%3A%2F%2F%2FC%3A%2Fx"), QStringLiteral("mediasuite://download?url=javascript%3Aalert(1)"),
+                                     QStringLiteral("mediasuite://download"), QStringLiteral("mediasuite://settings?url=https%3A%2F%2Fexample.com"),
+                                     QStringLiteral("https://example.com")})
+            QVERIFY2(!browserlink::parse(rejected), qPrintable(rejected));
+        QCOMPARE(browserlink::linkFromArguments({QStringLiteral("MediaSuite.exe"), QStringLiteral("--open-link"), QStringLiteral("mediasuite://download")}),
+                 QStringLiteral("mediasuite://download"));
+        QVERIFY(browserlink::linkFromArguments({QStringLiteral("MediaSuite.exe"), QStringLiteral("mediasuite://download")}).isEmpty());
+
+        // A second launch hands its link to the running copy.
+        qputenv("MEDIA_SUITE_LINK_SERVER", "MediaSuiteTests-" + QUuid::createUuid().toByteArray(QUuid::WithoutBraces));
+        QVERIFY(!browserlink::forwardToRunningInstance(QStringLiteral("mediasuite://download?url=https%3A%2F%2Fexample.com")));
+        browserlink::Server server;
+        QVERIFY(server.listen());
+        QSignalSpy received(&server, &browserlink::Server::linkReceived);
+        // The second launch is another process; a thread stands in so this event loop can accept it.
+        auto forwarded = std::async(std::launch::async, [] { return browserlink::forwardToRunningInstance(QStringLiteral("mediasuite://download?url=https%3A%2F%2Fexample.com")); });
+        QTRY_COMPARE(received.count(), 1);
+        QVERIFY(forwarded.get());
+        QCOMPARE(received.first().first().toString(), QStringLiteral("mediasuite://download?url=https%3A%2F%2Fexample.com"));
+        qunsetenv("MEDIA_SUITE_LINK_SERVER");
     }
 
     void downloadImportAndNavigation()
@@ -284,6 +317,18 @@ private slots:
             QVERIFY(job->outputPath().endsWith(QStringLiteral(".mp3")));
             QVERIFY(job->outputPath().startsWith(temp.path()));
         }
+        // A link from the browser extension starts at once with the saved folder and the requested format.
+        toolsNav->click();
+        const int beforeBrowser = tools->jobManager().jobs().size();
+        browserlink::open(window, QStringLiteral("mediasuite://download?url=%1&format=wav&title=From%20the%20browser")
+            .arg(QString::fromUtf8(QUrl::toPercentEncoding(QStringLiteral("http://127.0.0.1:%1/browser.mp4").arg(server.serverPort())))));
+        QVERIFY(downloads->isVisible());
+        DownloadCard* fromBrowser = downloads->findChildren<DownloadCard*>().last();
+        QVERIFY(fromBrowser != card && fromBrowser != batch);
+        QTRY_VERIFY_WITH_TIMEOUT(!fromBrowser->active(), 30000);
+        QCOMPARE(tools->jobManager().jobs().size(), beforeBrowser + 1);
+        QVERIFY2(tools->jobManager().jobs().last()->status() == magnify::core::JobStatus::Completed, qPrintable(tools->jobManager().jobs().last()->errorMessage()));
+        QVERIFY(QFile::exists(temp.filePath(QStringLiteral("downloads with spaces \u2603/browser.wav"))));
         window.close();
         QSettings(settingsOrganization, QStringLiteral("YTDownloader")).clear();
     }
