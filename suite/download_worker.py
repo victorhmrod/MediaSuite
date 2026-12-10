@@ -93,7 +93,11 @@ if __name__ == "__main__":
         options["format"] = f"best[ext=mp4]{limit}/best{limit}/best"
         if ffmpeg:
             options["format"] = f"bestvideo[ext=mp4]{limit}+bestaudio[ext=m4a]/bestvideo{limit}+bestaudio/best{limit}/best"
-            options["merge_output_format"] = "mp4"
+            # Merge straight into the requested container when yt-dlp can, so no conversion is needed.
+            options["merge_output_format"] = "mkv" if request.get("convertTo") == "mkv" else "mp4"
+        if request.get("audioOnly"):
+            # The video stream would be thrown away by an audio conversion, so skip downloading it.
+            options["format"] = "bestaudio/best"
         if audio:
             options["format"] = "bestaudio/best"
             options["postprocessors"] = [{"key": "FFmpegExtractAudio", "preferredcodec": "mp3", "preferredquality": "192"}]

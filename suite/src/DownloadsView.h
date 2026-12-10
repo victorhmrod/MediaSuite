@@ -35,10 +35,17 @@ private:
     void OnReadyReadCallback();
     void OnConvertCallback();
     void OnConversionChangedCallback();
+    void finishConversion(const QStringList& results);
+    QString outputDirectoryFor(const QString& source) const;
     void updateActions();
     QPointer<magnify::ui::MainWindow> m_converter;
     QList<QPointer<magnify::core::ConversionJob>> m_conversions;
     QStringList m_downloadPaths;
+    // Files that already had the requested format and need no conversion job.
+    QStringList m_readyResults;
+    // "Download and convert" downloads here, under %TEMP%, and writes the converted files to the chosen folder.
+    // The folder is removed once every conversion succeeds or the card goes away.
+    QString m_tempDirectory;
     bool m_conversionCancelled = false;
     QJsonObject m_request;
     QProcess m_process;

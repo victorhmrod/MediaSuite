@@ -172,6 +172,9 @@ private slots:
         QVERIFY(output->findData(QStringLiteral("png")) >= 0);
         QVERIFY(output->findData(QStringLiteral("pdf")) < 0);
         output->setCurrentIndex(output->findData(QStringLiteral("mkv")));
+        const QDir downloadTemp(QDir(QStandardPaths::writableLocation(QStandardPaths::TempLocation)).filePath(QStringLiteral("MediaSuite downloads")));
+        const auto tempFolders = [&downloadTemp] { return downloadTemp.entryList(QDir::Dirs | QDir::NoDotAndDotDot).size(); };
+        const auto tempBefore = tempFolders();
         startDownload->click();
         auto* card = downloads->findChild<DownloadCard*>();
         QVERIFY(card);
@@ -182,8 +185,11 @@ private slots:
         QVERIFY(downloaded.endsWith(QStringLiteral(".mkv")));
         QVERIFY(QFile::exists(downloaded));
         QVERIFY(downloads->isVisible());
-        const QString original = QFileInfo(downloaded).dir().filePath(QStringLiteral("fixture.mp4"));
-        QVERIFY(QFile::exists(original));
+        // Download and convert downloads to %TEMP%, saves only the converted file, and removes the temporary folder.
+        QCOMPARE(QFileInfo(downloaded).absolutePath(), QFileInfo(temp.filePath(QStringLiteral("downloads with spaces \u2603"))).absoluteFilePath());
+        QVERIFY(!QFile::exists(QFileInfo(downloaded).dir().filePath(QStringLiteral("fixture.mp4"))));
+        QCOMPARE(tempFolders(), tempBefore);
+        const QString original = downloaded;
         QTRY_COMPARE_WITH_TIMEOUT(controller.library().movies().size(), 1, 10000);
         auto* conversionFormat = card->findChild<QComboBox*>(QStringLiteral("conversionFormat"));
         auto* convert = card->findChild<QPushButton*>(QStringLiteral("convertDownload"));
@@ -220,6 +226,8 @@ private slots:
         QVERIFY(sentinel.open(QIODevice::ReadOnly));
         QCOMPARE(sentinel.readAll(), QByteArray("keep this file"));
         sentinel.close();
+        // Converting again from the card keeps the source.
+        QVERIFY(QFile::exists(original));
         conversionFormat->setCurrentIndex(conversionFormat->findData(QStringLiteral("webm")));
         convert->click();
         card->cancel();
@@ -271,9 +279,10 @@ private slots:
         for (int i = beforeBatch; i < tools->jobManager().jobs().size(); ++i) {
             auto* job = tools->jobManager().jobs()[i];
             QVERIFY2(job->status() == magnify::core::JobStatus::Completed, qPrintable(job->errorMessage()));
-            QVERIFY(QFile::exists(job->inputPath()));
+            QVERIFY(!QFile::exists(job->inputPath()));
             QVERIFY(QFile::exists(job->outputPath()));
             QVERIFY(job->outputPath().endsWith(QStringLiteral(".mp3")));
+            QVERIFY(job->outputPath().startsWith(temp.path()));
         }
         window.close();
         QSettings(settingsOrganization, QStringLiteral("YTDownloader")).clear();

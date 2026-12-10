@@ -9,8 +9,10 @@
 #include <QClipboard>
 #include <QComboBox>
 #include <QCoreApplication>
+#include <QDateTime>
 #include <QDesktopServices>
 #include <QDir>
+#include <QFile>
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QGuiApplication>
@@ -26,7 +28,10 @@
 #include <QStandardPaths>
 #include <QTimer>
 #include <QUrl>
+#include <QUuid>
 #include <QVBoxLayout>
+
+#include <algorithm>
 
 void populateConversionFormats(QComboBox* combo)
 {
@@ -41,6 +46,24 @@ void populateConversionFormats(QComboBox* combo)
         if (category.isEmpty()) continue;
         combo->addItem(QStringLiteral("%1 · %2").arg(category, format.extension.toUpper()), format.extension);
     }
+}
+
+// Originals downloaded only to be converted live here, one folder per download.
+QString downloadTempRoot()
+{
+    return QDir(QStandardPaths::writableLocation(QStandardPaths::TempLocation)).filePath(QStringLiteral("MediaSuite downloads"));
+}
+
+// Moves a file into a folder without replacing anything already there.
+QString moveWithoutOverwrite(const QString& source, const QString& directory)
+{
+    const QFileInfo info(source);
+    QDir().mkpath(directory);
+    QString target = QDir(directory).filePath(info.fileName());
+    for (int suffix = 2; QFileInfo::exists(target); ++suffix)
+        target = QDir(directory).filePath(QStringLiteral("%1 (%2).%3").arg(info.completeBaseName()).arg(suffix).arg(info.suffix()));
+    // QFile::rename copies and deletes when the folders are on different drives.
+    return QFile::rename(source, target) ? target : QString();
 }
 
 // Both metadata lookup and downloads use the original Python engine.
@@ -59,6 +82,12 @@ void startDownloadWorker(QProcess& process)
 DownloadCard::DownloadCard(QJsonObject request, magnify::ui::MainWindow& converter, QWidget* parent)
     : QFrame(parent), m_converter(&converter), m_request(std::move(request))
 {
+    if (!m_request.value(QStringLiteral("convertTo")).toString().isEmpty()) {
+        m_tempDirectory = QDir(downloadTempRoot()).filePath(QUuid::createUuid().toString(QUuid::WithoutBraces));
+        QDir().mkpath(m_tempDirectory);
+        m_request.insert(QStringLiteral("outputDirectory"), m_request.value(QStringLiteral("directory")));
+        m_request.insert(QStringLiteral("directory"), m_tempDirectory);
+    }
     setObjectName(QStringLiteral("Card"));
     auto* layout = new QVBoxLayout(this);
     layout->setContentsMargins(18, 16, 18, 16);
@@ -158,10 +187,12 @@ DownloadCard::~DownloadCard()
         for (const auto& job : m_conversions)
             if (job) m_converter->jobManager().cancelJob(job->id());
     }
-    if (m_process.state() == QProcess::NotRunning) return;
-    m_process.disconnect(this);
-    QProcess::execute(QStringLiteral("taskkill.exe"), {QStringLiteral("/PID"), QString::number(m_process.processId()), QStringLiteral("/T"), QStringLiteral("/F")});
-    m_process.waitForFinished(3000);
+    if (m_process.state() != QProcess::NotRunning) {
+        m_process.disconnect(this);
+        QProcess::execute(QStringLiteral("taskkill.exe"), {QStringLiteral("/PID"), QString::number(m_process.processId()), QStringLiteral("/T"), QStringLiteral("/F")});
+        m_process.waitForFinished(3000);
+    }
+    if (!m_tempDirectory.isEmpty()) QDir(m_tempDirectory).removeRecursively();
 }
 
 bool DownloadCard::active() const
@@ -278,14 +309,37 @@ void DownloadCard::OnConvertCallback()
     for (const auto& job : m_conversions)
         if (job) disconnect(job, nullptr, this, nullptr);
     m_conversions.clear();
+    m_readyResults.clear();
     m_conversionCancelled = false;
     m_state = QStringLiteral("converting");
-    for (const auto& path : m_downloadPaths) {
-        auto* job = m_converter->enqueueFile(path, target, {{QStringLiteral("downloadConversion"), true}});
+    for (auto& path : m_downloadPaths) {
+        const QString outputDirectory = outputDirectoryFor(path);
+        if (QFileInfo(path).suffix().compare(target, Qt::CaseInsensitive) == 0) {
+            // Already in the requested format: converting would only write a second copy.
+            if (!outputDirectory.isEmpty()) {
+                const QString moved = moveWithoutOverwrite(path, outputDirectory);
+                if (moved.isEmpty()) {
+                    m_state = QStringLiteral("error");
+                    m_status->setText(QStringLiteral("Could not move %1 to the download folder.").arg(QFileInfo(path).fileName()));
+                    updateActions();
+                    emit stateChanged();
+                    return;
+                }
+                path = moved;
+            }
+            m_readyResults.append(path);
+            continue;
+        }
+        if (!outputDirectory.isEmpty()) QDir().mkpath(outputDirectory);
+        auto* job = m_converter->enqueueFile(path, target, {{QStringLiteral("downloadConversion"), true}}, outputDirectory);
         m_conversions.append(job);
         connect(job, &magnify::core::ConversionJob::statusChanged, this, &DownloadCard::OnConversionChangedCallback);
         connect(job, &magnify::core::ConversionJob::progressChanged, this, &DownloadCard::OnConversionChangedCallback);
         connect(job, &QObject::destroyed, this, &DownloadCard::OnConversionChangedCallback);
+    }
+    if (m_conversions.isEmpty()) {
+        finishConversion(m_readyResults);
+        return;
     }
     updateActions();
     m_converter->jobManager().startQueue();
@@ -299,7 +353,7 @@ void DownloadCard::OnConversionChangedCallback()
     int progress = 0;
     bool busy = false;
     QString error;
-    QStringList results;
+    QStringList results = m_readyResults;
     for (const auto& job : m_conversions) {
         if (!job) {
             error = QStringLiteral("A conversion was removed from the queue.");
@@ -328,7 +382,19 @@ void DownloadCard::OnConversionChangedCallback()
         return;
     }
     if (m_state == QStringLiteral("done")) return;
+    finishConversion(results);
+}
+
+void DownloadCard::finishConversion(const QStringList& results)
+{
     m_state = QStringLiteral("done");
+    const bool complete = std::all_of(results.cbegin(), results.cend(), [](const QString& path) { return QFileInfo(path).size() > 0; });
+    if (!m_tempDirectory.isEmpty() && complete) {
+        // The download was only an intermediate step; keep just the converted files.
+        QDir(m_tempDirectory).removeRecursively();
+        m_tempDirectory.clear();
+        m_downloadPaths = results;
+    }
     m_path = results.size() == 1 ? results.first() : QFileInfo(results.first()).absolutePath();
     m_status->setText(QStringLiteral("Converted · %1 file(s) · %2").arg(results.size()).arg(m_outputFormat->currentData().toString().toUpper()));
     if (m_request.value(QStringLiteral("autoImport")).toBool()) {
@@ -339,8 +405,20 @@ void DownloadCard::OnConversionChangedCallback()
     emit stateChanged();
 }
 
+QString DownloadCard::outputDirectoryFor(const QString& source) const
+{
+    if (m_tempDirectory.isEmpty()) return {};
+    const QString relative = QDir(m_tempDirectory).relativeFilePath(QFileInfo(source).absolutePath());
+    if (relative.startsWith(QStringLiteral(".."))) return {};
+    // Keep the playlist subfolder the download created.
+    return QDir::cleanPath(QDir(m_request.value(QStringLiteral("outputDirectory")).toString()).filePath(relative));
+}
+
 DownloadsView::DownloadsView(magnify::ui::MainWindow& converter, QWidget* parent) : QWidget(parent), m_converter(&converter)
 {
+    // Remove originals left behind if the app closed before their conversion finished.
+    for (const auto& stale : QDir(downloadTempRoot()).entryInfoList(QDir::Dirs | QDir::NoDotAndDotDot))
+        if (stale.lastModified().secsTo(QDateTime::currentDateTime()) > 24 * 60 * 60) QDir(stale.absoluteFilePath()).removeRecursively();
     auto* outer = new QVBoxLayout(this);
     outer->setContentsMargins(0, 0, 0, 0);
     auto* scroll = new QScrollArea(this);
@@ -406,7 +484,7 @@ DownloadsView::DownloadsView(magnify::ui::MainWindow& converter, QWidget* parent
     options->addWidget(m_playlist);
     options->addStretch();
     layout->addLayout(options);
-    auto* conversionHint = new QLabel(QStringLiteral("Output format: the integrated converter runs after download. Images use the first frame; the original file is kept."), body);
+    auto* conversionHint = new QLabel(QStringLiteral("Output format: the original downloads to a temporary folder and only the converted file is saved here. Audio formats download just the audio; images use the first frame."), body);
     conversionHint->setWordWrap(true);
     conversionHint->setProperty("muted", true);
     layout->addWidget(conversionHint);
@@ -611,6 +689,7 @@ void DownloadsView::OnDownloadCallback()
         {QStringLiteral("title"), m_title->text()}, {QStringLiteral("directory"), directory},
         {QStringLiteral("audio"), false}, {QStringLiteral("height"), m_quality->currentData().toInt()},
         {QStringLiteral("convertTo"), m_format->currentData().toString()},
+        {QStringLiteral("audioOnly"), magnify::core::FormatRegistry::instance().categoryOf(m_format->currentData().toString()) == magnify::core::FormatCategory::Audio},
         {QStringLiteral("cookies"), m_cookies->text().trimmed()},
         {QStringLiteral("playlist"), m_playlist->isChecked()}, {QStringLiteral("autoImport"), m_autoImport->isChecked()}}, *m_converter, this);
     m_cards.append(card);

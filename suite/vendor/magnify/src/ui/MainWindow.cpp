@@ -763,10 +763,11 @@ void MainWindow::addInputFolder() {
     addInputFiles(files);
 }
 
-magnify::core::ConversionJob* MainWindow::enqueueFile(const QString &inputPath, const QString &targetExt, const QVariantMap &presetParameters) {
-    // Export next to the source file instead of a separate output folder.
+magnify::core::ConversionJob* MainWindow::enqueueFile(const QString &inputPath, const QString &targetExt, const QVariantMap &presetParameters,
+                                                     const QString &outputDirectory) {
+    // Export next to the source file unless the caller names another folder.
     const QFileInfo inputInfo(inputPath);
-    const QDir outDir = inputInfo.absoluteDir();
+    const QDir outDir = outputDirectory.isEmpty() ? inputInfo.absoluteDir() : QDir(outputDirectory);
 
     if (presetParameters.value(QStringLiteral("operation")).toString() == QStringLiteral("split")) {
         // One PDF -> many; qpdf --split-pages fills in "%d" per output file.

@@ -49,7 +49,9 @@ public:
     // batched so they all share one dialog / one set of jobs. A non-empty
     // targetFormat skips the dialog and converts straight to that format.
     void openExternalFiles(const QStringList &filePaths, const QString &targetFormat = {});
-    magnify::core::ConversionJob* enqueueFile(const QString &inputPath, const QString &targetExt, const QVariantMap &presetParameters = {});
+    // outputDirectory defaults to the input file's folder.
+    magnify::core::ConversionJob* enqueueFile(const QString &inputPath, const QString &targetExt, const QVariantMap &presetParameters = {},
+                                              const QString &outputDirectory = {});
     magnify::core::JobManager& jobManager() { return *m_jobManager; }
 
 signals:
