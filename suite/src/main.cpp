@@ -1,5 +1,6 @@
 #include "ApplicationController.h"
 #include "BrowserLink.h"
+#include "ControlServer.h"
 #include "MainWindow.h"
 #include "MpvBackend.h"
 #include "Theme.h"
@@ -121,6 +122,12 @@ int main(int argc, char* argv[])
         // before the controller tears down the engine.
         lf::ui::MainWindow window(controller, engine);
         window.show();
+        // Claude's connector (MediaSuiteMcp.exe) talks to the first Media Suite of this Windows user.
+        control::Server controlServer(window, controller);
+        if (primary) {
+            if (controlServer.listen()) control::recordApplication(QCoreApplication::applicationFilePath());
+            else qWarning("The Claude connector socket could not be opened.");
+        }
         QObject::connect(&linkServer, &browserlink::Server::linkReceived, &window, [&window](const QString& link) { browserlink::open(window, link); });
         if (!browserLink.isEmpty())
             QTimer::singleShot(0, &window, [&window, browserLink] { browserlink::open(window, browserLink); });

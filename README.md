@@ -12,10 +12,11 @@ files without switching applications. The interface and documentation are in Eng
 Get the Windows x64 installer from the
 [latest release](https://github.com/victorhmrod/MediaSuite/releases/latest):
 
-- **MediaSuite-1.6.0-setup.exe** installs for your user account by default, adds a
+- **MediaSuite-1.7.0-setup.exe** installs for your user account by default, adds a
   Start Menu shortcut, and supports uninstalling from Windows Settings.
-- **MediaSuite-1.6.0-win64.zip** is portable: extract it and run `MediaSuite.exe`.
-- **SHA256SUMS.txt** contains checksums for both downloads.
+- **MediaSuite-1.7.0-win64.zip** is portable: extract it and run `MediaSuite.exe`.
+- **MediaSuite-Claude-1.7.0.mcpb** adds Media Suite to Claude Desktop (see below).
+- **SHA256SUMS.txt** contains checksums for the downloads.
 
 Python and Qt are bundled. FFmpeg and FFprobe are included in the published
 package. Some websites need Node.js or Deno on PATH. PDF, document, archive, and
@@ -50,6 +51,9 @@ package. Some websites need Node.js or Deno on PATH. PDF, document, archive, and
   the right-click menu. Media Suite opens (or comes to the front) and starts the
   download at once in the chosen format. Load the `chrome-extension` folder from
   the install folder in `chrome://extensions` with **Load unpacked**.
+- **Claude connector:** ask Claude Desktop or Claude Code to download a video,
+  convert a file, or find and play something from your library. Media Suite does
+  the work in its own window and opens when needed.
 - **Update discovery:** automatically check GitHub releases at startup, with no
   token needed for this public repository, download a SHA-256-verified installer,
   and choose when to install. A read-only token in Settings is optional and only
@@ -62,6 +66,25 @@ package. Some websites need Node.js or Deno on PATH. PDF, document, archive, and
 The library is stored in `%APPDATA%\MediaSuite`. Media files remain in their
 original locations. The legacy LocalFlix library is separate; see the guide for
 using an existing data folder.
+
+## Use with Claude
+
+Install Media Suite 1.7.0 or later first, and open it once.
+
+- **Claude Desktop:** download `MediaSuite-Claude-1.7.0.mcpb` from the release
+  and open it, or drag it into **Settings → Extensions**.
+- **Claude Code:**
+
+  ```powershell
+  claude plugin marketplace add victorhmrod/MediaSuite
+  claude plugin install media-suite@media-suite
+  ```
+
+Then ask, for example, "download this video as MP3: <link>", "convert
+C:\Users\me\Videos\clip.mov to MP4" or "play the next episode of my show".
+Claude sees only what the tools return: download and conversion status, file
+paths, and the titles in your library. Downloads and conversions use the folders and settings
+of Media Suite.
 
 ## Build from source
 

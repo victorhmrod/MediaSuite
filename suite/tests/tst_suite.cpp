@@ -1,8 +1,10 @@
 #include "ApplicationController.h"
 #include "BrowserLink.h"
+#include "ControlServer.h"
 #include "DownloadsView.h"
 #include "MainWindow.h"
 #include "MpvBackend.h"
+#include "PlayerView.h"
 #include "Theme.h"
 #include "ui/MainWindow.h"
 #include "core/ConversionJob.h"
@@ -33,6 +35,7 @@
 #include <QCryptographicHash>
 #include <QStandardPaths>
 #include <QUuid>
+#include <QElapsedTimer>
 #include <QtTest>
 
 #include <future>
@@ -330,6 +333,158 @@ private slots:
         QVERIFY2(tools->jobManager().jobs().last()->status() == magnify::core::JobStatus::Completed, qPrintable(tools->jobManager().jobs().last()->errorMessage()));
         QVERIFY(QFile::exists(temp.filePath(QStringLiteral("downloads with spaces \u2603/browser.wav"))));
         window.close();
+        QSettings(settingsOrganization, QStringLiteral("YTDownloader")).clear();
+    }
+
+    // Claude's connector end to end: MediaSuiteMcp.exe over stdio, the control socket and the real window.
+    void claudeConnector()
+    {
+        QTemporaryDir temp;
+        QVERIFY(temp.isValid());
+        const QString settingsOrganization = QStringLiteral("MediaSuiteTests-") + QFileInfo(temp.path()).fileName();
+        qputenv("MEDIA_SUITE_SETTINGS_ORGANIZATION", settingsOrganization.toUtf8());
+        const QByteArray serverName = "MediaSuiteTests-" + QUuid::createUuid().toByteArray(QUuid::WithoutBraces);
+        qputenv("MEDIA_SUITE_CONTROL_SERVER", serverName);
+        const QString clip = temp.filePath(QStringLiteral("clip.mp4"));
+        QProcess ffmpeg;
+        ffmpeg.start(QStringLiteral("ffmpeg"), {QStringLiteral("-v"), QStringLiteral("error"), QStringLiteral("-f"), QStringLiteral("lavfi"),
+            QStringLiteral("-i"), QStringLiteral("color=c=red:s=160x90:r=25"), QStringLiteral("-f"), QStringLiteral("lavfi"),
+            QStringLiteral("-i"), QStringLiteral("sine=frequency=330"), QStringLiteral("-t"), QStringLiteral("0.5"),
+            QStringLiteral("-c:a"), QStringLiteral("aac"), clip});
+        QVERIFY(ffmpeg.waitForFinished(15000));
+        QCOMPARE(ffmpeg.exitCode(), 0);
+        QFile file(clip);
+        QVERIFY(file.open(QIODevice::ReadOnly));
+        const QByteArray video = file.readAll();
+        QTcpServer http;
+        QVERIFY(http.listen(QHostAddress::LocalHost));
+        connect(&http, &QTcpServer::newConnection, this, [&] {
+            auto* socket = http.nextPendingConnection();
+            connect(socket, &QTcpSocket::readyRead, socket, [socket, video] {
+                const QByteArray request = socket->readAll();
+                socket->write("HTTP/1.1 200 OK\r\nContent-Type: video/mp4\r\nContent-Length: " + QByteArray::number(video.size()) + "\r\nConnection: close\r\n\r\n");
+                if (!request.startsWith("HEAD")) socket->write(video);
+                socket->disconnectFromHost();
+            });
+            connect(socket, &QTcpSocket::disconnected, socket, &QObject::deleteLater);
+        });
+
+        lf::MpvBackend::Options options;
+        options.audio = false;
+        options.video = false;
+        auto backend = std::make_unique<lf::MpvBackend>(options);
+        QVERIFY(backend->isValid());
+        auto* engine = backend.get();
+        lf::ApplicationController controller(temp.filePath(QStringLiteral("library")), std::move(backend));
+        QString error;
+        QVERIFY2(controller.initialize(&error), qPrintable(error));
+        lf::ui::MainWindow window(controller, engine);
+        window.show();
+        auto* downloads = window.findChild<DownloadsView*>();
+        auto* tools = window.findChild<magnify::ui::MainWindow*>();
+        QVERIFY(downloads && tools);
+        downloads->findChild<QLineEdit*>(QStringLiteral("downloadDirectory"))->setText(temp.filePath(QStringLiteral("downloads")));
+        downloads->findChild<QCheckBox*>(QStringLiteral("autoImportDownload"))->setChecked(true);
+        for (auto* combo : tools->findChildren<QComboBox*>()) {
+            const int cpu = combo->findData(QStringLiteral("cpu"));
+            if (cpu >= 0) combo->setCurrentIndex(cpu);
+        }
+        control::Server server(window, controller);
+        QVERIFY(server.listen());
+
+        QProcess bridge;
+        bridge.setProgram(QDir(QCoreApplication::applicationDirPath()).filePath(QStringLiteral("MediaSuiteMcp.exe")));
+        bridge.start();
+        QVERIFY2(bridge.waitForStarted(5000), qPrintable(bridge.errorString()));
+        int nextId = 0;
+        // Sends one JSON-RPC request and waits for its reply while this event loop keeps the window running.
+        const auto rpc = [&](const QString& method, const QJsonObject& params) {
+            const int id = ++nextId;
+            bridge.write(QJsonDocument(QJsonObject{{QStringLiteral("jsonrpc"), QStringLiteral("2.0")}, {QStringLiteral("id"), id},
+                                                   {QStringLiteral("method"), method}, {QStringLiteral("params"), params}}).toJson(QJsonDocument::Compact) + '\n');
+            QElapsedTimer timer;
+            timer.start();
+            while (!bridge.canReadLine() && timer.elapsed() < 40000) QTest::qWait(20);
+            const QJsonObject reply = QJsonDocument::fromJson(bridge.readLine()).object();
+            if (reply.value(QStringLiteral("id")).toInt() != id) qWarning() << "No reply to" << method << bridge.readAllStandardError();
+            return reply;
+        };
+        const auto callTool = [&](const QString& name, const QJsonObject& arguments) {
+            return rpc(QStringLiteral("tools/call"), {{QStringLiteral("name"), name}, {QStringLiteral("arguments"), arguments}}).value(QStringLiteral("result")).toObject();
+        };
+        const auto content = [](const QJsonObject& result) { return result.value(QStringLiteral("structuredContent")).toObject(); };
+        const auto failed = [](const QJsonObject& result) { return result.value(QStringLiteral("isError")).toBool(); };
+
+        const QJsonObject initialized = rpc(QStringLiteral("initialize"), {{QStringLiteral("protocolVersion"), QStringLiteral("2025-06-18")},
+            {QStringLiteral("capabilities"), QJsonObject{}}, {QStringLiteral("clientInfo"), QJsonObject{{QStringLiteral("name"), QStringLiteral("tst_suite")}, {QStringLiteral("version"), QStringLiteral("1")}}}});
+        QCOMPARE(initialized.value(QStringLiteral("result")).toObject().value(QStringLiteral("protocolVersion")).toString(), QStringLiteral("2025-06-18"));
+        bridge.write(R"({"jsonrpc":"2.0","method":"notifications/initialized"})" "\n");
+        QCOMPARE(rpc(QStringLiteral("tools/list"), {}).value(QStringLiteral("result")).toObject().value(QStringLiteral("tools")).toArray().size(), 7);
+
+        // Download with conversion, as Claude would ask for it; the bridge returns at once.
+        QVERIFY(failed(callTool(QStringLiteral("download_media"), {{QStringLiteral("url"), QStringLiteral("file:///C:/Windows/win.ini")}})));
+        QVERIFY(failed(callTool(QStringLiteral("download_media"), {{QStringLiteral("url"), QStringLiteral("https://example.com/v")}, {QStringLiteral("format"), QStringLiteral("exe")}})));
+        const QJsonObject started = callTool(QStringLiteral("download_media"),
+            {{QStringLiteral("url"), QStringLiteral("http://127.0.0.1:%1/claude.mp4").arg(http.serverPort())}, {QStringLiteral("format"), QStringLiteral("mkv")}});
+        QVERIFY2(!failed(started), qPrintable(QJsonDocument(started).toJson()));
+        const QString downloadId = content(started).value(QStringLiteral("id")).toString();
+        QVERIFY(!downloadId.isEmpty());
+        QJsonObject download;
+        QElapsedTimer timer;
+        timer.start();
+        while (timer.elapsed() < 45000) {
+            for (const auto& value : content(callTool(QStringLiteral("list_downloads"), {})).value(QStringLiteral("downloads")).toArray())
+                if (value.toObject().value(QStringLiteral("id")).toString() == downloadId) download = value.toObject();
+            const QString state = download.value(QStringLiteral("state")).toString();
+            if (state == QStringLiteral("done") || state == QStringLiteral("error") || state == QStringLiteral("cancelled")) break;
+            QTest::qWait(300);
+        }
+        QCOMPARE(download.value(QStringLiteral("state")).toString(), QStringLiteral("done"));
+        const QString downloaded = download.value(QStringLiteral("files")).toArray().first().toString();
+        QVERIFY2(downloaded.endsWith(QStringLiteral(".mkv")) && QFile::exists(downloaded), qPrintable(downloaded));
+
+        // Conversion of a local file, with the same checks as the Convert dialog.
+        QVERIFY(failed(callTool(QStringLiteral("convert_file"), {{QStringLiteral("path"), QStringLiteral("clip.mp4")}, {QStringLiteral("format"), QStringLiteral("mp3")}})));
+        QVERIFY(failed(callTool(QStringLiteral("convert_file"), {{QStringLiteral("path"), clip}, {QStringLiteral("format"), QStringLiteral("docx")}})));
+        QVERIFY(failed(callTool(QStringLiteral("convert_file"), {{QStringLiteral("path"), temp.filePath(QStringLiteral("none.mp4"))}, {QStringLiteral("format"), QStringLiteral("mp3")}})));
+        const QJsonObject queued = callTool(QStringLiteral("convert_file"),
+            {{QStringLiteral("path"), QDir::toNativeSeparators(clip)}, {QStringLiteral("format"), QStringLiteral("wav")}, {QStringLiteral("output_directory"), temp.filePath(QStringLiteral("converted"))}});
+        QVERIFY2(!failed(queued), qPrintable(QJsonDocument(queued).toJson()));
+        const QString jobId = content(queued).value(QStringLiteral("id")).toString();
+        QJsonObject job;
+        timer.restart();
+        while (timer.elapsed() < 30000) {
+            for (const auto& value : content(callTool(QStringLiteral("list_conversions"), {})).value(QStringLiteral("conversions")).toArray())
+                if (value.toObject().value(QStringLiteral("id")).toString() == jobId) job = value.toObject();
+            if (job.value(QStringLiteral("status")).toString() == QStringLiteral("completed") || job.value(QStringLiteral("status")).toString() == QStringLiteral("failed")) break;
+            QTest::qWait(300);
+        }
+        QVERIFY2(job.value(QStringLiteral("status")).toString() == QStringLiteral("completed"), qPrintable(job.value(QStringLiteral("error")).toString()));
+        QVERIFY(QFile::exists(temp.filePath(QStringLiteral("converted/clip.wav"))));
+        QVERIFY(QFile::exists(clip));
+        const QJsonObject formats = content(callTool(QStringLiteral("list_formats"), {}));
+        QVERIFY(formats.value(QStringLiteral("download")).toArray().contains(QStringLiteral("mp3")));
+        QVERIFY(formats.value(QStringLiteral("conversion")).toObject().value(QStringLiteral("video")).toObject().value(QStringLiteral("targets")).toArray().contains(QStringLiteral("mp3")));
+
+        // The download was added to the library; find it and play it.
+        QTRY_COMPARE_WITH_TIMEOUT(controller.library().movies().size(), 1, 10000);
+        QVERIFY(content(callTool(QStringLiteral("search_library"), {{QStringLiteral("query"), QStringLiteral("no such title")}})).value(QStringLiteral("items")).toArray().isEmpty());
+        const QJsonArray movies = content(callTool(QStringLiteral("search_library"), {{QStringLiteral("kind"), QStringLiteral("movie")}})).value(QStringLiteral("items")).toArray();
+        QCOMPARE(movies.size(), 1);
+        const qint64 movieId = movies.first().toObject().value(QStringLiteral("id")).toInteger();
+        QVERIFY(failed(callTool(QStringLiteral("play_media"), {{QStringLiteral("kind"), QStringLiteral("show")}, {QStringLiteral("id"), movieId + 1000}})));
+        QVERIFY(!failed(callTool(QStringLiteral("play_media"), {{QStringLiteral("kind"), QStringLiteral("movie")}, {QStringLiteral("id"), movieId}})));
+        QTRY_VERIFY_WITH_TIMEOUT(window.findChild<lf::ui::PlayerView*>()->isVisible(), 10000);
+
+        // Requests the bridge never sends are refused too.
+        QCOMPARE(server.handle({{QStringLiteral("tool"), QStringLiteral("delete_everything")}}).value(QStringLiteral("ok")).toBool(), false);
+        QCOMPARE(server.handle({{QStringLiteral("tool"), QStringLiteral("hello")}}).value(QStringLiteral("result")).toObject().value(QStringLiteral("protocol")).toInt(), control::kProtocolVersion);
+
+        bridge.closeWriteChannel();
+        QVERIFY(bridge.waitForFinished(5000));
+        QCOMPARE(bridge.exitCode(), 0);
+        window.close();
+        qunsetenv("MEDIA_SUITE_CONTROL_SERVER");
         QSettings(settingsOrganization, QStringLiteral("YTDownloader")).clear();
     }
 };

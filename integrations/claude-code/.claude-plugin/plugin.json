@@ -1,0 +1,13 @@
+{
+  "name": "media-suite",
+  "version": "1.7.0",
+  "description": "Download, convert and play media with the Media Suite app on Windows.",
+  "author": {
+    "name": "victorhmrod",
+    "url": "https://github.com/victorhmrod"
+  },
+  "homepage": "https://github.com/victorhmrod/MediaSuite",
+  "repository": "https://github.com/victorhmrod/MediaSuite",
+  "license": "AGPL-3.0",
+  "keywords": ["video", "audio", "download", "converter", "windows"]
+}

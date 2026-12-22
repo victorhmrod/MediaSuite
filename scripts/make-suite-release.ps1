@@ -17,7 +17,8 @@ $installer = Join-Path $repo "dist\MediaSuite-$version-setup.exe"
 $portable = Join-Path $repo "dist\MediaSuite-$version-win64.zip"
 $extensionVersion = (Get-Content -LiteralPath "$repo\extension\manifest.json" -Raw | ConvertFrom-Json).version
 $extension = Join-Path $repo "dist\MediaSuite-Chrome-extension-$extensionVersion.zip"
-$checksums = foreach ($asset in $installer, $portable, $extension) {
+$claude = Join-Path $repo "dist\MediaSuite-Claude-$version.mcpb"
+$checksums = foreach ($asset in $installer, $portable, $extension, $claude) {
     "$((Get-FileHash -LiteralPath $asset -Algorithm SHA256).Hash.ToLowerInvariant())  $(Split-Path -Leaf $asset)"
 }
 $checksums | Set-Content -LiteralPath "$repo\dist\SHA256SUMS.txt" -Encoding ascii

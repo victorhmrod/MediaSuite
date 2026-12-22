@@ -142,15 +142,35 @@ installation, application startup, and uninstallation in an isolated directory.
 It refuses to run the installation test over an existing Media Suite install.
 `MEDIA_SUITE_ISCC` selects a custom Inno Setup compiler.
 
-Outputs for version 1.6.0:
+Outputs for version 1.7.0:
 
-- `dist/MediaSuite-1.6.0/MediaSuite.exe`
-- `dist/MediaSuite-1.6.0-win64.zip`
-- `dist/MediaSuite-1.6.0-setup.exe`
+- `dist/MediaSuite-1.7.0/MediaSuite.exe`
+- `dist/MediaSuite-1.7.0-win64.zip`
+- `dist/MediaSuite-1.7.0-setup.exe`
+- `dist/MediaSuite-Claude-1.7.0.mcpb` (Claude Desktop extension)
 - `dist/SHA256SUMS.txt`
 
 `package-suite.ps1` creates only the application folder and portable ZIP.
 The original downloader release scripts remain available separately.
+
+## Claude connector
+
+`MediaSuiteMcp.exe` (`suite/mcp/`) is a stdio MCP server for Claude Desktop and
+Claude Code. It answers the handshake and tool list by itself, so Claude can
+start it while Media Suite is closed. A tool call goes over a local socket
+(`suite/src/ControlServer.*`, one JSON object per line, current Windows user
+only) to the first Media Suite of that user, which it starts when needed. Its
+tools are `download_media`, `list_downloads`, `convert_file`,
+`list_conversions`, `list_formats`, `search_library` and `play_media`.
+
+- Claude Desktop: `tools/package_mcpb.py` builds `MediaSuite-Claude-<version>.mcpb`
+  from `integrations/claude-desktop/manifest.json`, with the connector, Qt Core,
+  Qt Network and the Visual C++ runtime.
+- Claude Code: `.claude-plugin/marketplace.json` publishes the plugin in
+  `integrations/claude-code`, whose `launch.cmd` runs the installed connector found
+  through the `mediasuite://` handler.
+
+`MEDIA_SUITE_CONTROL_SERVER` changes the socket name, as tests do.
 
 ## Validation
 
@@ -161,7 +181,8 @@ python -m unittest discover -s suite/tests -p test_worker.py -v
 
 `tst_suite` exercises HTTP lookup/download through the interface, automatic and
 manual conversion, video/audio/image outputs, conversion failure/retry, playlist
-conversion, collision-safe output paths, library import, and navigation.
+conversion, collision-safe output paths, library import, and navigation, and drives
+`MediaSuiteMcp.exe` over stdio through download, conversion, library search and playback.
 `tst_updates` tests isolated Windows credential storage, startup discovery,
 version comparison, authenticated downloads, SHA-256 checks, corrupted/tampered
 installers, unauthorized requests, and rejected redirects. Python tests cover video, MP3, direct-link

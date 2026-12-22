@@ -1,0 +1,41 @@
+{
+  "manifest_version": "0.3",
+  "name": "media-suite",
+  "display_name": "Media Suite",
+  "version": "@VERSION@",
+  "description": "Download, convert and play media with Media Suite on Windows.",
+  "long_description": "Lets Claude use the Media Suite app on this computer: download videos and audio from links, convert local files (video, audio, images, PDF, documents, 3D models), search your movie and show library and play it. Requires Media Suite @VERSION@ or later, installed from https://github.com/victorhmrod/MediaSuite/releases. Everything runs locally; the extension only talks to the Media Suite window of your Windows user.",
+  "author": {
+    "name": "victorhmrod",
+    "url": "https://github.com/victorhmrod"
+  },
+  "homepage": "https://github.com/victorhmrod/MediaSuite",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/victorhmrod/MediaSuite"
+  },
+  "license": "AGPL-3.0",
+  "icon": "icon.png",
+  "server": {
+    "type": "binary",
+    "entry_point": "server/MediaSuiteMcp.exe",
+    "mcp_config": {
+      "command": "${__dirname}/server/MediaSuiteMcp.exe",
+      "args": [],
+      "env": {}
+    }
+  },
+  "tools": [
+    { "name": "download_media", "description": "Add a video or audio link to the download queue, optionally converting it." },
+    { "name": "list_downloads", "description": "Show downloads with their state, progress and files." },
+    { "name": "convert_file", "description": "Convert a local file to another format." },
+    { "name": "list_conversions", "description": "Show conversions with their status, progress and output." },
+    { "name": "list_formats", "description": "List download formats and conversion targets." },
+    { "name": "search_library", "description": "Search movies and shows in the library." },
+    { "name": "play_media", "description": "Play a movie or show in Media Suite." }
+  ],
+  "keywords": ["video", "audio", "download", "converter", "media player"],
+  "compatibility": {
+    "platforms": ["win32"]
+  }
+}

@@ -41,6 +41,9 @@ public:
     void openShow(Id showId);
     // Starts playback of `mediaFileId` inside `context` and shows the player.
     void startPlayback(const QueueContext& context, Id mediaFileId, StartMode mode);
+    // Plays a show from where it was left, or a movie.
+    void playShow(Id showId);
+    void playMovie(Id movieId);
     void setFullscreen(bool fullscreen);
     // Picture in picture: the window becomes a small always-on-top one in a corner of the screen while a video
     // plays, and goes back to what it was (size, position, maximized) when it is left.
@@ -58,8 +61,6 @@ private:
     void buildUi();
     void enterPlayer();
     void leavePlayer();
-    void playShow(Id showId);
-    void playMovie(Id movieId);
     void applyFullscreen(bool fullscreen, bool remember);
     void setAlwaysOnTop(bool on);
     QWidget* pageWidget(Page page) const;

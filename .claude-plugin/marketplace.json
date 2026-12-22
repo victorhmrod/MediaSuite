@@ -1,0 +1,15 @@
+{
+  "name": "media-suite",
+  "description": "Plugins for the Media Suite Windows app.",
+  "owner": {
+    "name": "victorhmrod",
+    "url": "https://github.com/victorhmrod"
+  },
+  "plugins": [
+    {
+      "name": "media-suite",
+      "source": "./integrations/claude-code",
+      "description": "Download, convert and play media with the Media Suite app on Windows."
+    }
+  ]
+}

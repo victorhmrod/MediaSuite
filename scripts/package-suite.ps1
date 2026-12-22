@@ -10,7 +10,7 @@ if (-not $qtDir) { $qtDir = 'D:\Qt\6.7.3\msvc2019_64' }
 $version = (Select-String -LiteralPath "$repo\CMakeLists.txt" -Pattern 'project\(MediaSuite VERSION ([0-9.]+)').Matches.Groups[1].Value
 $output = Join-Path $repo "dist\MediaSuite-$version"
 New-Item -ItemType Directory -Force $output | Out-Null
-Copy-Item -LiteralPath "$repo\build\suite\MediaSuite.exe","$repo\build\suite\libmpv-2.dll" -Destination $output
+Copy-Item -LiteralPath "$repo\build\suite\MediaSuite.exe","$repo\build\suite\MediaSuiteMcp.exe","$repo\build\suite\libmpv-2.dll" -Destination $output
 & "$qtDir\bin\windeployqt.exe" --release --no-translations --compiler-runtime "$output\MediaSuite.exe"
 if ($LASTEXITCODE -ne 0) { throw 'Qt deployment failed.' }
 python -m PyInstaller --noconfirm --clean --onedir --console --name download-worker `
@@ -43,5 +43,8 @@ if (Test-Path -LiteralPath $extension) { Remove-Item -LiteralPath $extension -Re
 Copy-Item -LiteralPath "$repo\extension" -Destination $extension -Recurse
 python "$repo\tools\package_extension.py" "$repo\dist"
 if ($LASTEXITCODE -ne 0) { throw 'Extension packaging failed.' }
+# Claude Desktop extension: the connector with its own runtime DLLs.
+python "$repo\tools\package_mcpb.py" $output "$repo\dist" $version
+if ($LASTEXITCODE -ne 0) { throw 'Claude extension packaging failed.' }
 Compress-Archive -LiteralPath $output -DestinationPath "$repo\dist\MediaSuite-$version-win64.zip" -Force
 Write-Host "Ready: $output\MediaSuite.exe"

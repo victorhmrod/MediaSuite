@@ -23,6 +23,7 @@
 #include <QLineEdit>
 #include <QNetworkReply>
 #include <QProgressBar>
+#include <QRegularExpression>
 #include <QPushButton>
 #include <QScrollArea>
 #include <QStandardPaths>
@@ -80,7 +81,7 @@ void startDownloadWorker(QProcess& process)
 }
 
 DownloadCard::DownloadCard(QJsonObject request, magnify::ui::MainWindow& converter, QWidget* parent)
-    : QFrame(parent), m_converter(&converter), m_request(std::move(request))
+    : QFrame(parent), m_converter(&converter), m_request(std::move(request)), m_id(QUuid::createUuid().toString(QUuid::WithoutBraces).left(8))
 {
     if (!m_request.value(QStringLiteral("convertTo")).toString().isEmpty()) {
         m_tempDirectory = QDir(downloadTempRoot()).filePath(QUuid::createUuid().toString(QUuid::WithoutBraces));
@@ -193,6 +194,24 @@ DownloadCard::~DownloadCard()
         m_process.waitForFinished(3000);
     }
     if (!m_tempDirectory.isEmpty()) QDir(m_tempDirectory).removeRecursively();
+}
+
+QJsonObject DownloadCard::snapshot() const
+{
+    QJsonArray files;
+    for (const QString& path : m_downloadPaths.isEmpty() && !m_path.isEmpty() ? QStringList{m_path} : m_downloadPaths)
+        files.append(QDir::toNativeSeparators(path));
+    return {
+        {QStringLiteral("id"), m_id},
+        {QStringLiteral("url"), m_request.value(QStringLiteral("url"))},
+        {QStringLiteral("title"), m_request.value(QStringLiteral("title"))},
+        {QStringLiteral("format"), m_request.value(QStringLiteral("convertTo")).toString().isEmpty() ? QStringLiteral("original")
+                                                                                                         : m_request.value(QStringLiteral("convertTo")).toString()},
+        {QStringLiteral("state"), m_state},
+        {QStringLiteral("status"), m_status->text()},
+        {QStringLiteral("progress"), m_progress->value()},
+        {QStringLiteral("files"), files},
+    };
 }
 
 bool DownloadCard::active() const
@@ -701,7 +720,7 @@ void DownloadsView::enqueueBrowserDownload(const QUrl& url, const QString& title
     m_message->setText(QStringLiteral("Download added from the browser."));
 }
 
-void DownloadsView::addDownload(const QString& url, const QString& title, const QString& format, int height, bool playlist)
+DownloadCard* DownloadsView::addDownload(const QString& url, const QString& title, const QString& format, int height, bool playlist)
 {
     auto* card = new DownloadCard({
         {QStringLiteral("action"), QStringLiteral("download")}, {QStringLiteral("url"), url},
@@ -716,6 +735,43 @@ void DownloadsView::addDownload(const QString& url, const QString& title, const 
     connect(card, &DownloadCard::stateChanged, this, &DownloadsView::OnQueueChangedCallback);
     connect(card, &DownloadCard::importRequested, this, &DownloadsView::importRequested);
     OnQueueChangedCallback();
+    return card;
+}
+
+QString DownloadsView::enqueueControlledDownload(const QString& url, const QString& format, QString* error)
+{
+    const QUrl parsed(url.trimmed(), QUrl::StrictMode);
+    if (!parsed.isValid() || parsed.host().isEmpty() || (parsed.scheme() != QStringLiteral("https") && parsed.scheme() != QStringLiteral("http"))) {
+        *error = QStringLiteral("The URL must be an http or https link.");
+        return {};
+    }
+    const QString target = format.trimmed().toLower();
+    if (!target.isEmpty() && m_format->findData(target) < 0) {
+        *error = QStringLiteral("Unsupported format \"%1\". Use one of: %2.").arg(target, outputFormats().join(QStringLiteral(", ")).remove(QRegularExpression(QStringLiteral("^, "))));
+        return {};
+    }
+    const QString directory = m_directory->text().trimmed();
+    if (directory.isEmpty() || !QDir::isAbsolutePath(directory) || !QDir().mkpath(directory)) {
+        *error = QStringLiteral("No valid download folder is set in Media Suite's Downloads page.");
+        return {};
+    }
+    auto* card = addDownload(parsed.toString(QUrl::FullyEncoded), parsed.host(), target, 0, false);
+    m_message->setText(QStringLiteral("Download added by Claude."));
+    return card->id();
+}
+
+QJsonArray DownloadsView::downloadsSnapshot() const
+{
+    QJsonArray result;
+    for (const auto* card : m_cards) result.append(card->snapshot());
+    return result;
+}
+
+QStringList DownloadsView::outputFormats() const
+{
+    QStringList formats;
+    for (int i = 0; i < m_format->count(); ++i) formats.append(m_format->itemData(i).toString());
+    return formats;
 }
 
 void DownloadsView::OnQueueChangedCallback()

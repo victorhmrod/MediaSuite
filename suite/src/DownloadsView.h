@@ -1,5 +1,6 @@
 #pragma once
 
+#include <QJsonArray>
 #include <QJsonObject>
 #include <QNetworkAccessManager>
 #include <QProcess>
@@ -27,6 +28,9 @@ public:
     bool active() const;
     bool queued() const;
     bool downloading() const;
+    // Stable id and current state, for the Claude connector (MCP).
+    QString id() const { return m_id; }
+    QJsonObject snapshot() const;
     void start();
     void cancel();
 signals:
@@ -49,6 +53,7 @@ private:
     QString m_tempDirectory;
     bool m_conversionCancelled = false;
     QJsonObject m_request;
+    QString m_id;
     QProcess m_process;
     QByteArray m_buffer;
     QString m_state = QStringLiteral("queued");
@@ -73,6 +78,12 @@ public:
     void cancelAll();
     // Starts a download sent from the browser extension, using the saved folder, cookies and library settings.
     void enqueueBrowserDownload(const QUrl& url, const QString& title, const QString& format);
+    // For the Claude connector (MCP): starts a download like the browser extension does and returns its id,
+    // or an empty string with *error set.
+    QString enqueueControlledDownload(const QString& url, const QString& format, QString* error);
+    QJsonArray downloadsSnapshot() const;
+    // Output formats a download can be converted to ("" = keep the downloaded format).
+    QStringList outputFormats() const;
 signals:
     void importRequested(QString path);
 private:
@@ -80,7 +91,7 @@ private:
     void OnInfoReadyReadCallback();
     void OnDownloadCallback();
     void OnQueueChangedCallback();
-    void addDownload(const QString& url, const QString& title, const QString& format, int height, bool playlist);
+    DownloadCard* addDownload(const QString& url, const QString& title, const QString& format, int height, bool playlist);
     QSettings m_settings{qEnvironmentVariable("MEDIA_SUITE_SETTINGS_ORGANIZATION", "YTDownloader"), QStringLiteral("YTDownloader")};
     QPointer<magnify::ui::MainWindow> m_converter;
     QProcess m_probe;

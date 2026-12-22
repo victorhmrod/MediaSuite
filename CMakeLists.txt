@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.24)
-project(MediaSuite VERSION 1.6.0 LANGUAGES CXX RC)
+project(MediaSuite VERSION 1.7.0 LANGUAGES CXX RC)
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_AUTOMOC ON)
@@ -38,7 +38,7 @@ target_link_libraries(localflix_ui PUBLIC magnify Qt6::Network)
 target_include_directories(localflix_ui PUBLIC suite/src)
 target_sources(localflix_ui PRIVATE suite/src/DownloadsView.cpp suite/src/DownloadsView.h)
 target_sources(localflix_ui PRIVATE suite/src/UpdatePanel.cpp suite/src/UpdatePanel.h)
-target_sources(localflix_ui PRIVATE suite/src/BrowserLink.cpp suite/src/BrowserLink.h)
+target_sources(localflix_ui PRIVATE suite/src/BrowserLink.cpp suite/src/BrowserLink.h suite/src/ControlServer.cpp suite/src/ControlServer.h)
 target_link_libraries(localflix_ui PUBLIC Advapi32)
 target_compile_definitions(localflix_ui PRIVATE MEDIA_SUITE_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
 
@@ -53,6 +53,11 @@ add_custom_command(TARGET MediaSuite POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy_if_different "${LOCALFLIX_MPV_DLL}" "$<TARGET_FILE_DIR:MediaSuite>"
     VERBATIM)
 
+# The MCP server (stdio) that connects Claude Desktop and Claude Code to a running Media Suite.
+qt_add_executable(MediaSuiteMcp suite/mcp/MediaSuiteMcp.cpp)
+target_link_libraries(MediaSuiteMcp PRIVATE Qt6::Core Qt6::Network)
+target_compile_definitions(MediaSuiteMcp PRIVATE MEDIA_SUITE_VERSION="${PROJECT_VERSION}")
+
 option(MEDIA_SUITE_BUILD_TESTS "Build library regression tests" ON)
 set(MEDIA_SUITE_TESTDATA_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../LocalFlix/testdata/videos" CACHE PATH "Synthetic clips for playback regression tests")
 if(MEDIA_SUITE_BUILD_TESTS)
@@ -62,9 +67,10 @@ if(MEDIA_SUITE_BUILD_TESTS)
     add_subdirectory(suite/vendor/localflix/tests)
     add_executable(tst_suite suite/tests/tst_suite.cpp suite/vendor/localflix/resources/resources.qrc)
     target_link_libraries(tst_suite PRIVATE localflix_ui Qt6::Test)
+    add_dependencies(tst_suite MediaSuiteMcp)
     localflix_set_warnings(tst_suite)
     add_test(NAME tst_suite COMMAND tst_suite -o -,txt -o ${CMAKE_BINARY_DIR}/test-logs/tst_suite.txt,txt)
-    set_tests_properties(tst_suite PROPERTIES TIMEOUT 90 ENVIRONMENT_MODIFICATION
+    set_tests_properties(tst_suite PROPERTIES TIMEOUT 180 ENVIRONMENT_MODIFICATION
         "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>;QT_QPA_PLATFORM=set:offscreen")
     add_executable(tst_updates suite/tests/tst_updates.cpp)
     target_link_libraries(tst_updates PRIVATE localflix_ui Qt6::Test)
