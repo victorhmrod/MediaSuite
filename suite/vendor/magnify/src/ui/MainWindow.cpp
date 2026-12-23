@@ -14,7 +14,9 @@
 #include <QHBoxLayout>
 #include <QHeaderView>
 #include <QLabel>
+#include <QClipboard>
 #include <QCloseEvent>
+#include <QGuiApplication>
 #include <QMenu>
 #include <QMessageBox>
 #include <QMimeData>
@@ -31,6 +33,7 @@
 #include <QtConcurrentRun>
 
 #include "AudioEditorDialog.h"
+#include "CompressDialog.h"
 #include "ConvertDialog.h"
 #include "Model3DEditorDialog.h"
 #include "DocumentEditorDialog.h"
@@ -45,6 +48,7 @@
 #include "engines/document/DocumentEngine.h"
 #include "engines/ffmpeg/FFmpegMediaEngine.h"
 #include "engines/ffmpeg/FFprobe.h"
+#include "engines/ffmpeg/SizeTarget.h"
 #include "engines/model3d/Model3DEngine.h"
 #include "engines/pdf/PdfEngine.h"
 #include "hardware/HardwareAccelerationManager.h"
@@ -232,6 +236,7 @@ void MainWindow::buildUi() {
     m_queueTable = new QTableWidget(0, 5, content);
     m_queueTable->setHorizontalHeaderLabels({"File", "Target", "Status", "Progress", "Time left"});
     m_queueTable->horizontalHeader()->setSectionResizeMode(ColumnFile, QHeaderView::Stretch);
+    m_queueTable->horizontalHeader()->setSectionResizeMode(ColumnStatus, QHeaderView::ResizeToContents);
     m_queueTable->verticalHeader()->setVisible(false);
     m_queueTable->setEditTriggers(QAbstractItemView::NoEditTriggers);
     m_queueTable->setSelectionBehavior(QAbstractItemView::SelectRows);
@@ -284,6 +289,15 @@ void MainWindow::buildUi() {
     controlsRow->addStretch();
     contentLayout->addLayout(controlsRow);
     auto* editorRow = new QHBoxLayout;
+    auto *compressButton = new QPushButton(QStringLiteral("Compress to size"), content);
+    compressButton->setObjectName(QStringLiteral("openCompress"));
+    compressButton->setToolTip(QStringLiteral("Make a video fit in 8 MB, 10 MB or any size you choose"));
+    connect(compressButton, &QPushButton::clicked, this, [this]() {
+        openCompressDialog(QFileDialog::getOpenFileNames(this, QStringLiteral("Select videos to compress"), QString(),
+                                                           fileDialogFilterForCategory(FormatCategory::Video)));
+    });
+    editorRow->addWidget(compressButton);
+
     auto *watchFoldersButton = new QPushButton(QStringLiteral("Watch folders"), content);
     connect(watchFoldersButton, &QPushButton::clicked, this, &MainWindow::openWatchFoldersDialog);
     editorRow->addWidget(watchFoldersButton);
@@ -374,6 +388,20 @@ void MainWindow::openPresetManagerDialog() {
 void MainWindow::openVideoEditorDialog() {
     VideoEditorDialog dialog(m_jobManager.get(), this);
     dialog.exec();
+}
+
+void MainWindow::openCompressDialog(const QStringList &files) {
+    if (files.isEmpty()) {
+        return;
+    }
+    CompressDialog dialog(files, this);
+    if (dialog.exec() != QDialog::Accepted) {
+        return;
+    }
+    for (const QString &file : dialog.filesToCompress()) {
+        enqueueFile(file, QStringLiteral("mp4"), dialog.parameters());
+    }
+    m_jobManager->startQueue();
 }
 
 void MainWindow::openAudioEditorDialog() {
@@ -677,7 +705,10 @@ void MainWindow::addInputFiles(const QStringList &paths) {
         const bool isSingleFile = files.size() == 1;
         const QString label = isSingleFile ? files.first() : QStringLiteral("%1 files").arg(files.size());
         ConvertDialog dialog(label, category, this, isSingleFile, m_jobManager.get());
-        if (dialog.exec() == QDialog::Accepted && !dialog.selectedFormat().isEmpty()) {
+        const bool accepted = dialog.exec() == QDialog::Accepted;
+        if (accepted && dialog.compressRequested()) {
+            openCompressDialog(files);
+        } else if (accepted && !dialog.selectedFormat().isEmpty()) {
             for (const QString &file : files) {
                 enqueueFile(file, dialog.selectedFormat(), dialog.selectedParameters());
             }
@@ -782,17 +813,23 @@ magnify::core::ConversionJob* MainWindow::enqueueFile(const QString &inputPath, 
         return added;
     }
 
-    QString outputPath = outDir.filePath(inputInfo.completeBaseName() + QStringLiteral(".") + targetExt);
+    // "clip (8 MB).mp4" tells the small copy from the original.
+    const bool sizeTarget = magnify::engines::ffmpeg::isSizeTargetJob(presetParameters);
+    const QString baseName = sizeTarget
+        ? QStringLiteral("%1 (%2)").arg(inputInfo.completeBaseName(), magnify::engines::ffmpeg::sizeLabel(
+              presetParameters.value(QStringLiteral("targetSizeBytes")).toLongLong()))
+        : inputInfo.completeBaseName();
+    QString outputPath = outDir.filePath(baseName + QStringLiteral(".") + targetExt);
 
     // Never let the output overwrite the input file it comes from.
     if (QFileInfo(outputPath).absoluteFilePath().compare(inputInfo.absoluteFilePath(), Qt::CaseInsensitive) == 0) {
-        outputPath = outDir.filePath(inputInfo.completeBaseName() + QStringLiteral(" (converted).") + targetExt);
+        outputPath = outDir.filePath(baseName + QStringLiteral(" (converted).") + targetExt);
     }
     int suffix = 2;
     while (QFileInfo::exists(outputPath) || std::any_of(m_jobManager->jobs().cbegin(), m_jobManager->jobs().cend(), [&outputPath](const ConversionJob* job) {
         return job->outputPath().compare(outputPath, Qt::CaseInsensitive) == 0;
     })) {
-        outputPath = outDir.filePath(QStringLiteral("%1 (converted %2).%3").arg(inputInfo.completeBaseName()).arg(suffix++).arg(targetExt));
+        outputPath = outDir.filePath((sizeTarget ? QStringLiteral("%1 %2.%3") : QStringLiteral("%1 (converted %2).%3")).arg(baseName, QString::number(suffix++), targetExt));
     }
 
     const QString sourceExt = inputInfo.suffix().toLower();
@@ -833,7 +870,11 @@ void MainWindow::appendRow(ConversionJob *job) {
     fileItem->setData(RoleCategory, static_cast<int>(FormatRegistry::instance().categoryOf(job->sourceFormat())));
     fileItem->setData(RoleInsertOrder, m_nextQueueOrder++);
     m_queueTable->setItem(row, ColumnFile, fileItem);
-    m_queueTable->setItem(row, ColumnFormat, new QTableWidgetItem(job->targetFormat().toUpper()));
+    QString target = job->targetFormat().toUpper();
+    if (magnify::engines::ffmpeg::isSizeTargetJob(job->parameters())) {
+        target += QStringLiteral(", ") + magnify::engines::ffmpeg::sizeLabel(job->parameters().value(QStringLiteral("targetSizeBytes")).toLongLong());
+    }
+    m_queueTable->setItem(row, ColumnFormat, new QTableWidgetItem(target));
     m_queueTable->setItem(row, ColumnStatus, new QTableWidgetItem(magnify::core::jobStatusToString(job->status())));
     m_queueTable->setItem(row, ColumnProgress, new QTableWidgetItem(QStringLiteral("0%")));
     m_queueTable->setItem(row, ColumnEta, new QTableWidgetItem(QStringLiteral("-")));
@@ -855,6 +896,10 @@ void MainWindow::refreshRow(ConversionJob *job) {
             m_queueTable->item(row, ColumnEta)
                 ->setText(job->etaSeconds() >= 0 ? QStringLiteral("%1s").arg(job->etaSeconds())
                                                   : QStringLiteral("-"));
+            if (job->status() == JobStatus::Completed && magnify::engines::ffmpeg::isSizeTargetJob(job->parameters())) {
+                const QFileInfo result(job->outputPath());
+                statusItem->setText(QStringLiteral("Completed, %1 MB").arg(result.size() / 1e6, 0, 'f', 1));
+            }
             if (job->status() == JobStatus::Failed && !job->errorMessage().isEmpty() && !job->parameters().value(QStringLiteral("downloadConversion")).toBool()) {
                 QMessageBox::warning(this, QStringLiteral("Conversion failed"),
                                       QStringLiteral("%1\n\nDetails:\n%2")
@@ -971,6 +1016,11 @@ void MainWindow::showQueueContextMenu(const QPoint &pos) {
     }
     if (status == JobStatus::Completed && QFileInfo::exists(job->outputPath())) {
         const QString path = job->outputPath();
+        menu.addAction(QStringLiteral("Copy file"), this, [path] {
+            auto *data = new QMimeData;
+            data->setUrls({QUrl::fromLocalFile(path)}); // paste it straight into a chat
+            QGuiApplication::clipboard()->setMimeData(data);
+        });
         menu.addAction(QStringLiteral("Open file"), this, [path] { QDesktopServices::openUrl(QUrl::fromLocalFile(path)); });
         if (FormatRegistry::instance().categoryOf(QFileInfo(path).suffix()) == FormatCategory::Video)
             menu.addAction(QStringLiteral("Add to library"), this, [this, path] { emit importRequested(path); });

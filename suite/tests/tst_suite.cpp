@@ -9,6 +9,9 @@
 #include "ui/MainWindow.h"
 #include "core/ConversionJob.h"
 #include "core/JobManager.h"
+#include "core/HostProcess.h"
+#include "engines/ffmpeg/FFprobe.h"
+#include "engines/ffmpeg/SizeTarget.h"
 #include "UpdatePanel.h"
 
 #include <QApplication>
@@ -16,6 +19,7 @@
 #include <QMenu>
 #include <QFile>
 #include <QComboBox>
+#include <QDoubleSpinBox>
 #include <QCheckBox>
 #include <QMessageBox>
 #include <QLineEdit>
@@ -334,6 +338,131 @@ private slots:
         QVERIFY(QFile::exists(temp.filePath(QStringLiteral("downloads with spaces \u2603/browser.wav"))));
         window.close();
         QSettings(settingsOrganization, QStringLiteral("YTDownloader")).clear();
+    }
+
+    void compressPlans()
+    {
+        using namespace magnify::engines;
+        MediaProbeResult source;
+        source.valid = true;
+        source.width = 1920;
+        source.height = 1080;
+        source.frameRate = 60;
+        source.durationSeconds = 60;
+        source.bitrateBps = 20'000'000;
+        source.audioCodec = QStringLiteral("aac");
+        source.audioChannels = 2;
+        const auto plan = [&source](double megabytes, QVariantMap options = {}) {
+            options.insert(QStringLiteral("targetSizeBytes"), qint64(megabytes * 1e6));
+            return ffmpeg::planForSize(source, options);
+        };
+        const auto small = plan(8);
+        QVERIFY2(small.error.isEmpty(), qPrintable(small.error));
+        QVERIFY(small.resize && small.shortSide < 1080 && small.frameRate == 30);
+        QVERIFY((small.videoKbps + small.audioKbps) * 1000.0 / 8 * 60 < 8e6);
+        const auto large = plan(100);
+        QVERIFY(!large.resize && large.shortSide == 1080 && large.frameRate == 0);
+        QVERIFY(plan(8, {{QStringLiteral("removeAudio"), true}}).videoKbps > small.videoKbps);
+        QCOMPARE(plan(8, {{QStringLiteral("trimStart"), 10.0}, {QStringLiteral("trimEnd"), 25.0}}).durationSeconds, 15.0);
+        std::swap(source.width, source.height);  // a portrait video gets the same plan
+        QCOMPARE(plan(8).shortSide, small.shortSide);
+        source.durationSeconds = 3 * 3600;
+        QVERIFY(plan(8).error.contains(QStringLiteral("Too long for 8 MB")));
+        QCOMPARE(ffmpeg::sizeLabel(2'500'000), QStringLiteral("2.5 MB"));
+        QCOMPARE(ffmpeg::sizeLabel(10'000'000'000), QStringLiteral("10000 MB"));
+        source.durationSeconds = 0;
+        QVERIFY(!plan(8).error.isEmpty());
+    }
+
+    // Drops real videos on the converter, picks a size in the dialog and measures the files.
+    void compressToSize()
+    {
+        QTemporaryDir temp;
+        QVERIFY(temp.isValid());
+        // Noise compresses badly, so without a size target these results would be several times larger.
+        const auto makeClip = [](const QString& path, const QString& size, int fps, bool audio, int noise) {
+            QProcess ffmpeg;
+            QStringList args{QStringLiteral("-v"), QStringLiteral("error"), QStringLiteral("-f"), QStringLiteral("lavfi"),
+                QStringLiteral("-i"), QStringLiteral("testsrc2=s=%1:r=%2,noise=alls=%3:allf=t").arg(size).arg(fps).arg(noise)};
+            if (audio) args << QStringLiteral("-f") << QStringLiteral("lavfi") << QStringLiteral("-i") << QStringLiteral("sine=frequency=440") << QStringLiteral("-c:a") << QStringLiteral("aac");
+            args << QStringLiteral("-t") << QStringLiteral("6") << QStringLiteral("-c:v") << QStringLiteral("libx264") << QStringLiteral("-preset") << QStringLiteral("ultrafast") << QStringLiteral("-pix_fmt") << QStringLiteral("yuv420p") << path;
+            ffmpeg.start(QStringLiteral("ffmpeg"), args);
+            return ffmpeg.waitForFinished(30000) && ffmpeg.exitCode() == 0;
+        };
+        const QString wide = temp.filePath(QStringLiteral("wide.mkv"));  // H.264/AAC, which a plain conversion would only copy
+        const QString tall = temp.filePath(QStringLiteral("p\u00e9 \u2603 100%.mp4"));
+        QVERIFY(makeClip(wide, QStringLiteral("1280x720"), 30, true, 8));
+        QVERIFY(makeClip(tall, QStringLiteral("406x720"), 60, false, 30));  // needs a smaller picture than planned
+        QVERIFY(QFileInfo(wide).size() > 6'000'000);
+        QVERIFY(QFileInfo(tall).size() > 6'000'000);
+
+        magnify::ui::MainWindow tools;
+        tools.show();
+        // Answers the modal dialogs like a user would.
+        bool compressed = false;
+        QTimer user;
+        connect(&user, &QTimer::timeout, this, [&] {
+            auto* dialog = QApplication::activeModalWidget();
+            if (!dialog) return;
+            if (auto* box = qobject_cast<QMessageBox*>(dialog)) {
+                if (box->buttons().size() == 1) return box->buttons().first()->click();  // "Conversion failed"
+                for (auto* button : box->buttons())
+                    if (box->buttonRole(button) == QMessageBox::RejectRole) return button->click();
+            }
+            if (auto* choose = dialog->findChild<QPushButton*>(QStringLiteral("compressToSize"))) return choose->click();
+            if (auto* start = dialog->findChild<QPushButton*>(QStringLiteral("compressStart"))) {
+                dialog->findChild<QDoubleSpinBox*>(QStringLiteral("compressSize"))->setValue(2);
+                compressed = start->isEnabled();
+                start->click();
+            }
+        });
+        user.start(50);
+        tools.openExternalFiles({wide, tall});
+        QTRY_VERIFY_WITH_TIMEOUT(compressed, 10000);
+        auto& manager = tools.jobManager();
+        QTRY_COMPARE_WITH_TIMEOUT(manager.jobs().size(), 2, 5000);
+        for (auto* job : manager.jobs()) {
+            QTRY_VERIFY_WITH_TIMEOUT(job->status() == magnify::core::JobStatus::Completed || job->status() == magnify::core::JobStatus::Failed, 60000);
+            QVERIFY2(job->status() == magnify::core::JobStatus::Completed, qPrintable(job->errorMessage()));
+            const QFileInfo result(job->outputPath());
+            QVERIFY(result.fileName().endsWith(QStringLiteral(" (2 MB).mp4")));
+            QVERIFY2(result.size() <= 2'000'000 && result.size() > 1'200'000, qPrintable(QString::number(result.size())));
+            const auto probe = magnify::engines::ffmpeg::FFprobe::probe(result.filePath());
+            QCOMPARE(probe.videoCodec, QStringLiteral("h264"));
+            QVERIFY(qAbs(probe.durationSeconds - 6) < 0.2);
+            const bool isWide = job->inputPath() == wide;
+            QCOMPARE(probe.width > probe.height, isWide);
+            QCOMPARE(probe.audioCodec.isEmpty(), !isWide);
+        }
+        const auto passLogs = [] { return QDir(magnify::core::HostProcess::sharedTempDir()).entryList({QStringLiteral("compress-*")}).size(); };
+        QCOMPARE(passLogs(), 0);
+
+        // A phone clip is stored sideways with a rotation tag. Cut to 3 seconds, without sound.
+        const QString phone = temp.filePath(QStringLiteral("phone.mp4"));
+        QCOMPARE(QProcess::execute(QStringLiteral("ffmpeg"), {QStringLiteral("-v"), QStringLiteral("error"), QStringLiteral("-display_rotation"), QStringLiteral("90"),
+            QStringLiteral("-i"), wide, QStringLiteral("-c"), QStringLiteral("copy"), phone}), 0);
+        auto* cut = tools.enqueueFile(phone, QStringLiteral("mp4"), {{QStringLiteral("targetSizeBytes"), 200'000},
+            {QStringLiteral("trimStart"), 1.0}, {QStringLiteral("trimEnd"), 4.0}, {QStringLiteral("removeAudio"), true}});
+        QTRY_VERIFY_WITH_TIMEOUT(cut->status() == magnify::core::JobStatus::Completed || cut->status() == magnify::core::JobStatus::Failed, 60000);
+        QVERIFY2(cut->status() == magnify::core::JobStatus::Completed, qPrintable(cut->errorMessage()));
+        QVERIFY(QFileInfo(cut->outputPath()).size() <= 200'000);
+        const auto cutProbe = magnify::engines::ffmpeg::FFprobe::probe(cut->outputPath());
+        QVERIFY2(qAbs(cutProbe.durationSeconds - 3) < 0.2, qPrintable(QString::number(cutProbe.durationSeconds)));
+        QVERIFY(cutProbe.audioCodec.isEmpty());
+        QVERIFY2(cutProbe.width == 540 && cutProbe.height == 960, qPrintable(QStringLiteral("%1x%2").arg(cutProbe.width).arg(cutProbe.height)));
+
+        // Cancelling or removing a job in the second pass leaves nothing behind.
+        for (const bool remove : {false, true}) {
+            auto* job = tools.enqueueFile(wide, QStringLiteral("mp4"), {{QStringLiteral("targetSizeBytes"), 1'000'000}});
+            const QString output = job->outputPath();
+            manager.startQueue();
+            QTRY_VERIFY_WITH_TIMEOUT(job->progressPercent() >= 50 && QFile::exists(output), 60000);
+            QCOMPARE(job->status(), magnify::core::JobStatus::Running);
+            remove ? manager.removeJob(job->id()) : manager.cancelJob(job->id());
+            QTRY_VERIFY_WITH_TIMEOUT(!QFile::exists(output) && passLogs() == 0, 5000);
+        }
+        tools.close();
+        QSettings().remove(QStringLiteral("compress"));
     }
 
     // Claude's connector end to end: MediaSuiteMcp.exe over stdio, the control socket and the real window.

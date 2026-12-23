@@ -82,6 +82,7 @@ ConvertDialog::ConvertDialog(const QString &fileName, FormatCategory sourceCateg
     // targets (e.g. a video can be converted straight to an audio format).
     switch (sourceCategory) {
         case FormatCategory::Video:
+            addCompressTool(layout);
             if (isSingleFile) {
                 addTrimTool(layout, fileName);
             }
@@ -338,6 +339,26 @@ void ConvertDialog::addCustomSection(QVBoxLayout *layout, const QString &title,
         }
     }
     layout->addLayout(grid);
+}
+
+void ConvertDialog::addCompressTool(QVBoxLayout *layout) {
+    auto *sectionLabel = new QLabel(QStringLiteral("MAKE IT SMALLER"), this);
+    sectionLabel->setObjectName(QStringLiteral("section"));
+    layout->addWidget(sectionLabel);
+
+    auto *button = new QPushButton(QStringLiteral("Compress to size (8 MB, 10 MB...)"), this);
+    button->setObjectName(QStringLiteral("compressToSize"));
+    button->setProperty("class", QStringLiteral("formatButton"));
+    button->setCursor(Qt::PointingHandCursor);
+    connect(button, &QPushButton::clicked, this, [this]() {
+        m_compressRequested = true;
+        accept();
+    });
+
+    auto *row = new QHBoxLayout();
+    row->addWidget(button);
+    row->addStretch(1);
+    layout->addLayout(row);
 }
 
 void ConvertDialog::addTrimTool(QVBoxLayout *layout, const QString &filePath) {

@@ -93,6 +93,7 @@ private:
     void openWatchFoldersDialog();
     void openPresetManagerDialog();
     void openVideoEditorDialog();
+    void openCompressDialog(const QStringList &files);
     void openAudioEditorDialog();
     void openModel3DEditorDialog(const QString &filePath);
     void openImageEditorDialog(const QString &filePath);

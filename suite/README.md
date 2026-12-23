@@ -143,12 +143,12 @@ installation, application startup, and uninstallation in an isolated directory.
 It refuses to run the installation test over an existing Media Suite install.
 `MEDIA_SUITE_ISCC` selects a custom Inno Setup compiler.
 
-Outputs for version 1.7.1:
+Outputs for version 1.8.0:
 
-- `dist/MediaSuite-1.7.1/MediaSuite.exe`
-- `dist/MediaSuite-1.7.1-win64.zip`
-- `dist/MediaSuite-1.7.1-setup.exe`
-- `dist/MediaSuite-Claude-1.7.1.mcpb` (Claude Desktop extension)
+- `dist/MediaSuite-1.8.0/MediaSuite.exe`
+- `dist/MediaSuite-1.8.0-win64.zip`
+- `dist/MediaSuite-1.8.0-setup.exe`
+- `dist/MediaSuite-Claude-1.8.0.mcpb` (Claude Desktop extension)
 - `dist/SHA256SUMS.txt`
 
 `package-suite.ps1` creates only the application folder and portable ZIP.

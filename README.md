@@ -12,10 +12,10 @@ files without switching applications. The interface and documentation are in Eng
 Get the Windows x64 installer from the
 [latest release](https://github.com/victorhmrod/MediaSuite/releases/latest):
 
-- **MediaSuite-1.7.1-setup.exe** installs for your user account by default, adds a
+- **MediaSuite-1.8.0-setup.exe** installs for your user account by default, adds a
   Start Menu shortcut, and supports uninstalling from Windows Settings.
-- **MediaSuite-1.7.1-win64.zip** is portable: extract it and run `MediaSuite.exe`.
-- **MediaSuite-Claude-1.7.1.mcpb** adds Media Suite to Claude Desktop (see below).
+- **MediaSuite-1.8.0-win64.zip** is portable: extract it and run `MediaSuite.exe`.
+- **MediaSuite-Claude-1.8.0.mcpb** adds Media Suite to Claude Desktop (see below).
 - **SHA256SUMS.txt** contains checksums for the downloads.
 
 Python and Qt are bundled. FFmpeg and FFprobe are included in the published
@@ -41,6 +41,8 @@ package. Some websites need Node.js or Deno on PATH. PDF, document, archive, and
 - **Connected workflow:** add completed video downloads to your library
   automatically, send a download to the converter, or add a converted video to
   the library from its context menu.
+- **Compress to size:** make a video fit in 8 MB, 10 MB, or any size you choose.
+  Media Suite picks the resolution and quality, and the original is kept.
 - **Download and convert:** choose a video, audio, or still-image output
   on the download page. Conversion starts after the download, uses the shared
   converter queue, and reports progress on the download card. The original is
@@ -71,7 +73,7 @@ using an existing data folder.
 
 Install Media Suite 1.7.0 or later first, and open it once.
 
-- **Claude Desktop:** download `MediaSuite-Claude-1.7.1.mcpb` from the release
+- **Claude Desktop:** download `MediaSuite-Claude-1.8.0.mcpb` from the release
   and install it on Claude's extensions page. If your Claude has no such page,
   add the connector to `claude_desktop_config.json` instead, with the folder
   where Media Suite is installed, then close Claude completely and reopen it:

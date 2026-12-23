@@ -49,12 +49,15 @@ public:
     // Empty unless a preset button was picked; MainWindow merges this into
     // the job's parameters instead of the plain-format defaults.
     QVariantMap selectedParameters() const { return m_selectedParameters; }
+    // True when the user asked for "Compress to size"; MainWindow then opens CompressDialog.
+    bool compressRequested() const { return m_compressRequested; }
 
 private:
     void addFormatSection(QVBoxLayout *layout, const QString &title, magnify::core::FormatCategory category);
     void addCustomSection(QVBoxLayout *layout, const QString &title,
                            const QVector<QPair<QString, QString>> &formats);
     void addPresetSection(QVBoxLayout *layout, magnify::core::FormatCategory category);
+    void addCompressTool(QVBoxLayout *layout);
     void addTrimTool(QVBoxLayout *layout, const QString &filePath);
     void addRotateTool(QVBoxLayout *layout, const QString &filePath);
     void addSubtitleExtractTool(QVBoxLayout *layout);
@@ -74,6 +77,7 @@ private:
     void updateResultPreview();
 
     QString m_selectedFormat;
+    bool m_compressRequested = false;
     QVariantMap m_selectedParameters;
     magnify::core::JobManager *m_jobManager = nullptr;
 

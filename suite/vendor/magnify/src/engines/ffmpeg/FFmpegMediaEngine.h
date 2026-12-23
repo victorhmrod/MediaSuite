@@ -2,9 +2,11 @@
 
 #include <QElapsedTimer>
 #include <QHash>
+#include <QPointer>
 #include <QProcess>
 #include <QUuid>
 
+#include "SizeTarget.h"
 #include "engines/IMediaEngine.h"
 
 namespace magnify::engines::ffmpeg {
@@ -17,6 +19,7 @@ class FFmpegMediaEngine : public magnify::engines::IMediaEngine {
     Q_OBJECT
 public:
     explicit FFmpegMediaEngine(QObject *parent = nullptr);
+    ~FFmpegMediaEngine() override;
 
     QString name() const override { return QStringLiteral("FFmpeg"); }
 
@@ -57,12 +60,24 @@ public:
 private:
     struct RunningJob {
         QProcess *process = nullptr;
-        magnify::core::ConversionJob *job = nullptr;
+        QPointer<magnify::core::ConversionJob> job; // removed jobs die before their process does
         double totalDurationSeconds = 0.0;
         QElapsedTimer wallClock;
         QByteArray stderrBuffer;
         QByteArray progressBuffer;
+        // "Compress to size" runs ffmpeg several times for one job; pass is 0 for every other job.
+        int pass = 0;
+        int attempts = 0;
+        SizePlan plan;
+        QString passLog;
+        QString outputPath;
     };
+
+    void launchProcess(const QUuid &jobId, const QStringList &args);
+    // Starts the next ffmpeg run of a "compress to size" job. False when the job is over;
+    // errorText is then set if the result does not fit.
+    bool continueSizeTarget(const QUuid &jobId, QString *errorText);
+    static void removePassLog(const RunningJob &running);
 
     void handleProgressData(const QUuid &jobId);
     void handleProcessFinished(const QUuid &jobId, int exitCode, QProcess::ExitStatus exitStatus);

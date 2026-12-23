@@ -6,6 +6,8 @@
 #include "core/HostProcess.h"
 #include "hardware/HardwareAccelerationManager.h"
 
+#include <QDir>
+#include <QFile>
 #include <QFileInfo>
 
 using magnify::core::ConversionJob;
@@ -44,6 +46,17 @@ void applyVideoEncoder(FFmpegCommandBuilder &builder, const magnify::core::JobPa
 } // namespace
 
 FFmpegMediaEngine::FFmpegMediaEngine(QObject *parent) : IMediaEngine(parent) {
+}
+
+FFmpegMediaEngine::~FFmpegMediaEngine() {
+    for (const RunningJob &running : std::as_const(m_runningJobs)) {
+        if (running.pass == 0) continue;
+        running.process->disconnect(this);
+        running.process->kill();
+        running.process->waitForFinished(2000);
+        removePassLog(running);
+        if (running.pass == 2) QFile::remove(running.outputPath);
+    }
 }
 
 MediaProbeResult FFmpegMediaEngine::probe(const QString &filePath) {
@@ -572,8 +585,24 @@ void FFmpegMediaEngine::startConversion(ConversionJob *job) {
 
     QStringList args;
     double totalDurationSeconds = 0.0;
+    RunningJob running;
 
-    if (isVideoEdit) {
+    if (isSizeTargetJob(job->parameters())) {
+        running.plan = planForSize(FFprobe::probe(job->inputPath()), job->parameters());
+        if (!running.plan.error.isEmpty()) {
+            const QString errorText = running.plan.error;
+            job->setErrorMessage(errorText);
+            job->setStatus(JobStatus::Failed);
+            emit jobFinished(jobId, false, errorText);
+            return;
+        }
+        totalDurationSeconds = running.plan.durationSeconds;
+        running.pass = 1;
+        running.outputPath = job->outputPath();
+        running.passLog = QDir(magnify::core::HostProcess::sharedTempDir())
+                              .filePath(QStringLiteral("compress-%1").arg(jobId.toString(QUuid::WithoutBraces)));
+        args = buildSizeTargetArgs(*job, running.plan, running.pass, running.passLog);
+    } else if (isVideoEdit) {
         // Multiple inputs, no single probeResult to drive progress% off of —
         // sum every clip's real duration instead (trim points aren't
         // subtracted; close enough for an ETA, not worth a second pass).
@@ -632,15 +661,18 @@ void FFmpegMediaEngine::startConversion(ConversionJob *job) {
         args = buildArgsForJob(job, probeResult);
     }
 
-    auto *process = new QProcess(this);
-    process->setProcessChannelMode(QProcess::SeparateChannels);
-
-    RunningJob running;
-    running.process = process;
     running.job = job;
     running.totalDurationSeconds = totalDurationSeconds;
     running.wallClock.start();
     m_runningJobs.insert(jobId, running);
+    job->setStatus(JobStatus::Running);
+    launchProcess(jobId, args);
+}
+
+void FFmpegMediaEngine::launchProcess(const QUuid &jobId, const QStringList &args) {
+    auto *process = new QProcess(this);
+    process->setProcessChannelMode(QProcess::SeparateChannels);
+    m_runningJobs[jobId].process = process;
 
     connect(process, &QProcess::readyReadStandardOutput, this, [this, jobId]() {
         handleProgressData(jobId);
@@ -665,8 +697,9 @@ void FFmpegMediaEngine::startConversion(ConversionJob *job) {
         }
         RunningJob running = it.value();
         m_runningJobs.erase(it);
+        removePassLog(running);
         const QString errorText = QStringLiteral("Could not start ffmpeg: %1").arg(running.process->errorString());
-        if (running.job->status() != JobStatus::Cancelled && running.job->status() != JobStatus::Queued) {
+        if (running.job && running.job->status() != JobStatus::Cancelled && running.job->status() != JobStatus::Queued) {
             running.job->setErrorMessage(errorText);
             running.job->setStatus(JobStatus::Failed);
         }
@@ -674,8 +707,44 @@ void FFmpegMediaEngine::startConversion(ConversionJob *job) {
         running.process->deleteLater();
     });
 
-    job->setStatus(JobStatus::Running);
     magnify::core::HostProcess::start(process, QStringLiteral("ffmpeg"), args);
+}
+
+void FFmpegMediaEngine::removePassLog(const RunningJob &running) {
+    if (running.passLog.isEmpty()) return;
+    const QFileInfo prefix(running.passLog);
+    QDir dir(prefix.absolutePath());
+    for (const QString &name : dir.entryList({prefix.fileName() + QStringLiteral("*")}, QDir::Files)) dir.remove(name);
+}
+
+bool FFmpegMediaEngine::continueSizeTarget(const QUuid &jobId, QString *errorText) {
+    RunningJob &running = m_runningJobs[jobId];
+    if (running.pass == 2) {
+        const qint64 target = running.job->parameters().value(QStringLiteral("targetSizeBytes")).toLongLong();
+        const qint64 actual = QFileInfo(running.job->outputPath()).size();
+        if (actual <= target) return false;
+        QFile::remove(running.outputPath); // never leave a file that is too large behind
+        // Two passes normally land within a few percent. Slightly over: ask for a little less, the statistics
+        // of pass 1 stay valid. Far over (grain, noise, confetti): the encoder cannot go lower at this
+        // resolution, so shrink the picture and measure again.
+        if (++running.attempts > 8) {
+            *errorText = QStringLiteral("This video does not fit in %1. Pick a larger size.").arg(sizeLabel(target));
+            return false;
+        }
+        if (actual > target * 1.1 && useSmallerResolution(running.plan)) {
+            running.pass = 0;
+        } else {
+            running.plan.videoKbps = qMax(10, static_cast<int>(running.plan.videoKbps * (double(target) / double(actual)) * 0.97));
+            running.pass = 1;
+        }
+    }
+    ++running.pass;
+    running.progressBuffer.clear();
+    running.stderrBuffer.clear();
+    running.process->deleteLater();
+    const QStringList args = buildSizeTargetArgs(*running.job, running.plan, running.pass, running.passLog);
+    launchProcess(jobId, args);
+    return true;
 }
 
 void FFmpegMediaEngine::handleProgressData(const QUuid &jobId) {
@@ -685,6 +754,9 @@ void FFmpegMediaEngine::handleProgressData(const QUuid &jobId) {
     }
     RunningJob &running = it.value();
     running.progressBuffer += running.process->readAllStandardOutput();
+    if (!running.job) {
+        return;
+    }
 
     // ffmpeg -progress writes one key=value pair per line, terminated by
     // "progress=continue" or "progress=end" for each reporting interval.
@@ -716,15 +788,19 @@ void FFmpegMediaEngine::handleProgressData(const QUuid &jobId) {
         } else if (key == "progress") {
             const bool finished = (value == "end");
             if (outTimeSeconds >= 0.0 && running.totalDurationSeconds > 0.0) {
-                const int percent = finished
+                int percent = finished
                     ? 100
                     : qBound(0, static_cast<int>((outTimeSeconds / running.totalDurationSeconds) * 100.0), 100);
+                if (running.pass > 0) {
+                    percent = qMin(99, (running.pass - 1) * 50 + percent / 2);
+                }
                 running.job->setProgressPercent(percent);
                 running.job->setSpeedFactor(speed);
 
                 qint64 eta = -1;
                 if (speed > 0.0) {
-                    const double remainingSeconds = running.totalDurationSeconds - outTimeSeconds;
+                    const double remainingSeconds =
+                        running.totalDurationSeconds * (running.pass == 1 ? 2 : 1) - outTimeSeconds;
                     eta = static_cast<qint64>(remainingSeconds / speed);
                 }
                 running.job->setEtaSeconds(eta);
@@ -739,17 +815,26 @@ void FFmpegMediaEngine::handleProcessFinished(const QUuid &jobId, int exitCode, 
     if (it == m_runningJobs.end()) {
         return;
     }
-    RunningJob running = it.value();
-    m_runningJobs.erase(it);
+    const bool stopped = !it->job || it->job->status() == JobStatus::Cancelled || it->job->status() == JobStatus::Queued;
+    QString sizeError;
+    if (it->pass > 0 && !stopped && exitStatus == QProcess::NormalExit && exitCode == 0 &&
+        continueSizeTarget(jobId, &sizeError)) {
+        return;
+    }
+    RunningJob running = m_runningJobs.take(jobId);
+    removePassLog(running);
 
-    if (running.job->status() == JobStatus::Cancelled || running.job->status() == JobStatus::Queued) {
+    if (stopped) {
         // A retry can be queued while the cancelled process is still exiting.
+        if (running.pass == 2) {
+            QFile::remove(running.outputPath); // half a video
+        }
         running.process->deleteLater();
         emit jobFinished(jobId, false, QStringLiteral("Cancelled"));
         return;
     }
 
-    const bool success = (exitStatus == QProcess::NormalExit) && (exitCode == 0) &&
+    const bool success = (exitStatus == QProcess::NormalExit) && (exitCode == 0) && sizeError.isEmpty() &&
                           QFileInfo::exists(running.job->outputPath());
 
     if (success) {
@@ -757,7 +842,10 @@ void FFmpegMediaEngine::handleProcessFinished(const QUuid &jobId, int exitCode, 
         running.job->setStatus(JobStatus::Completed);
         emit jobFinished(jobId, true, QString());
     } else {
-        const QString errorText = QString::fromUtf8(running.stderrBuffer).trimmed();
+        const QString errorText = sizeError.isEmpty() ? QString::fromUtf8(running.stderrBuffer).trimmed() : sizeError;
+        if (running.pass == 2) {
+            QFile::remove(running.outputPath);
+        }
         running.job->setErrorMessage(errorText);
         running.job->setStatus(JobStatus::Failed);
         emit jobFinished(jobId, false, errorText);
