@@ -106,7 +106,7 @@ Widgets, Sql, Svg, OpenGLWidgets, Concurrent, Network, and Test components.
 ```powershell
 git clone https://github.com/victorhmrod/MediaSuite.git
 cd MediaSuite
-python -m pip install 'yt-dlp[default]' pyinstaller
+python -m pip install -U 'yt-dlp[default]' pyinstaller
 # Requires 7-Zip; downloads libmpv and verifies its SHA-256.
 .\scripts\fetch-suite-deps.ps1
 $env:LOCALFLIX_QT_DIR = 'D:\Qt\6.7.3\msvc2019_64'
@@ -123,7 +123,8 @@ on a black background. `python tools/make_media_suite_icon.py` regenerates its
 PNG and multi-resolution Windows ICO assets (requires PySide6 and Pillow).
 
 For development, put Qt's `bin` directory on PATH and install `yt-dlp[default]`
-in Python. `MEDIA_SUITE_PYTHON` selects the Python executable. Distributed builds
+in Python. `MEDIA_SUITE_PYTHON` selects the Python executable, also for
+packaging, which stops if its yt-dlp is older than `requirements.txt` asks for. Distributed builds
 use `worker/download-worker.exe` instead.
 
 ## Packaging and release
@@ -142,12 +143,12 @@ installation, application startup, and uninstallation in an isolated directory.
 It refuses to run the installation test over an existing Media Suite install.
 `MEDIA_SUITE_ISCC` selects a custom Inno Setup compiler.
 
-Outputs for version 1.7.0:
+Outputs for version 1.7.1:
 
-- `dist/MediaSuite-1.7.0/MediaSuite.exe`
-- `dist/MediaSuite-1.7.0-win64.zip`
-- `dist/MediaSuite-1.7.0-setup.exe`
-- `dist/MediaSuite-Claude-1.7.0.mcpb` (Claude Desktop extension)
+- `dist/MediaSuite-1.7.1/MediaSuite.exe`
+- `dist/MediaSuite-1.7.1-win64.zip`
+- `dist/MediaSuite-1.7.1-setup.exe`
+- `dist/MediaSuite-Claude-1.7.1.mcpb` (Claude Desktop extension)
 - `dist/SHA256SUMS.txt`
 
 `package-suite.ps1` creates only the application folder and portable ZIP.

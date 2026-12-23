@@ -12,10 +12,10 @@ files without switching applications. The interface and documentation are in Eng
 Get the Windows x64 installer from the
 [latest release](https://github.com/victorhmrod/MediaSuite/releases/latest):
 
-- **MediaSuite-1.7.0-setup.exe** installs for your user account by default, adds a
+- **MediaSuite-1.7.1-setup.exe** installs for your user account by default, adds a
   Start Menu shortcut, and supports uninstalling from Windows Settings.
-- **MediaSuite-1.7.0-win64.zip** is portable: extract it and run `MediaSuite.exe`.
-- **MediaSuite-Claude-1.7.0.mcpb** adds Media Suite to Claude Desktop (see below).
+- **MediaSuite-1.7.1-win64.zip** is portable: extract it and run `MediaSuite.exe`.
+- **MediaSuite-Claude-1.7.1.mcpb** adds Media Suite to Claude Desktop (see below).
 - **SHA256SUMS.txt** contains checksums for the downloads.
 
 Python and Qt are bundled. FFmpeg and FFprobe are included in the published
@@ -71,8 +71,20 @@ using an existing data folder.
 
 Install Media Suite 1.7.0 or later first, and open it once.
 
-- **Claude Desktop:** download `MediaSuite-Claude-1.7.0.mcpb` from the release
-  and open it, or drag it into **Settings → Extensions**.
+- **Claude Desktop:** download `MediaSuite-Claude-1.7.1.mcpb` from the release
+  and install it on Claude's extensions page. If your Claude has no such page,
+  add the connector to `claude_desktop_config.json` instead, with the folder
+  where Media Suite is installed, then close Claude completely and reopen it:
+
+  ```json
+  "mcpServers": {
+    "media-suite": {
+      "command": "C:\\Program Files\\Media Suite\\MediaSuiteMcp.exe",
+      "args": []
+    }
+  }
+  ```
+
 - **Claude Code:**
 
   ```powershell
@@ -95,7 +107,7 @@ for the installer.
 ```powershell
 git clone https://github.com/victorhmrod/MediaSuite.git
 cd MediaSuite
-python -m pip install 'yt-dlp[default]' pyinstaller
+python -m pip install -U 'yt-dlp[default]' pyinstaller
 .\scripts\fetch-suite-deps.ps1
 $env:LOCALFLIX_QT_DIR = 'D:\Qt\6.7.3\msvc2019_64'
 .\scripts\build-suite.cmd

@@ -13,7 +13,16 @@ New-Item -ItemType Directory -Force $output | Out-Null
 Copy-Item -LiteralPath "$repo\build\suite\MediaSuite.exe","$repo\build\suite\MediaSuiteMcp.exe","$repo\build\suite\libmpv-2.dll" -Destination $output
 & "$qtDir\bin\windeployqt.exe" --release --no-translations --compiler-runtime "$output\MediaSuite.exe"
 if ($LASTEXITCODE -ne 0) { throw 'Qt deployment failed.' }
-python -m PyInstaller --noconfirm --clean --onedir --console --name download-worker `
+# MEDIA_SUITE_PYTHON selects the Python that is bundled with the download engine. Websites such as TikTok
+# refuse an old yt-dlp, so the build stops when that Python has one older than requirements.txt asks for.
+$workerPython = $env:MEDIA_SUITE_PYTHON
+if (-not $workerPython) { $workerPython = 'python' }
+$requiredYtDlp = [version](Select-String -LiteralPath "$repo\requirements.txt" -Pattern '^yt-dlp\S*>=([0-9.]+)').Matches.Groups[1].Value
+$bundledYtDlp = [version](& $workerPython -c "import yt_dlp.version; print(yt_dlp.version.__version__)")
+if (-not $bundledYtDlp -or $bundledYtDlp -lt $requiredYtDlp) {
+    throw "yt-dlp $requiredYtDlp or later is required, found '$bundledYtDlp'. Run: python -m pip install -U 'yt-dlp[default]'"
+}
+& $workerPython -m PyInstaller --noconfirm --clean --onedir --console --name download-worker `
     --collect-all yt_dlp --collect-all yt_dlp_ejs `
     --distpath "$repo\build\suite-worker-dist" --workpath "$repo\build\suite-worker" `
     --specpath "$repo\build" "$repo\suite\download_worker.py"
