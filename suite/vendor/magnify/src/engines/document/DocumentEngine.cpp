@@ -18,6 +18,9 @@ DocumentEngine::DocumentEngine(QObject *parent) : IMediaEngine(parent) {
 }
 
 QString DocumentEngine::sofficeExecutable() {
+#ifdef Q_OS_ANDROID
+    return QStringLiteral("soffice"); // part of the application, see HostProcess
+#endif
     // Inside a Flatpak sandbox, PATH/filesystem lookups below only see the
     // sandbox, not the host — LibreOffice living on the host would always
     // look "missing" even when it's genuinely installed. flatpak-spawn
@@ -81,32 +84,33 @@ void DocumentEngine::startConversion(ConversionJob *job) {
     }
 
     const QFileInfo outInfo(job->outputPath());
-    const QString outDir = outInfo.absolutePath();
-    QDir().mkpath(outDir);
+    QDir().mkpath(outInfo.absolutePath());
 
     const QFileInfo inInfo(job->inputPath());
     const QString targetExt = job->targetFormat().toLower();
-    // soffice writes "<source-basename>.<targetExt>" into --outdir; it does
-    // not accept an explicit output filename, so we predict that path and
-    // rename it to job->outputPath() afterwards (same dance PdfEngine does
-    // for pdftoppm).
-    const QString producedPath = QDir(outDir).filePath(inInfo.completeBaseName() + QStringLiteral(".") + targetExt);
-
     // LibreOffice needs its own isolated user profile directory per
     // concurrent instance, or parallel jobs corrupt each other's lock files.
     // Give each job a private one under the temp dir.
-    const QString profileDir =
+    const QString workDir =
         QDir(magnify::core::HostProcess::sharedTempDir())
-            .filePath(QStringLiteral("magnify_soffice_profile_%1").arg(job->id().toString(QUuid::WithoutBraces)));
+            .filePath(QStringLiteral("magnify_soffice_%1").arg(job->id().toString(QUuid::WithoutBraces)));
     const QString userInstallArg =
-        QStringLiteral("-env:UserInstallation=file:///%1").arg(QDir::fromNativeSeparators(profileDir));
+        QStringLiteral("-env:UserInstallation=file:///%1/profile").arg(QDir::fromNativeSeparators(workDir));
+
+    // soffice writes "<source-basename>.<targetExt>" into --outdir and accepts
+    // no other name. Next to the source, that could be the source itself or
+    // another file of the user, so it writes into a folder of its own and the
+    // result moves to job->outputPath() afterwards.
+    const QString resultDir = workDir + QStringLiteral("/result");
+    QDir().mkpath(resultDir);
+    const QString producedPath = QDir(resultDir).filePath(inInfo.completeBaseName() + QStringLiteral(".") + targetExt);
 
     const QStringList args{
         QStringLiteral("--headless"),
         QStringLiteral("--norestore"),
         userInstallArg,
         QStringLiteral("--convert-to"), targetExt,
-        QStringLiteral("--outdir"), outDir,
+        QStringLiteral("--outdir"), resultDir,
         job->inputPath(),
     };
 
@@ -116,12 +120,12 @@ void DocumentEngine::startConversion(ConversionJob *job) {
     m_runningProcesses.insert(job->id(), process);
 
     connect(process, QOverload<int, QProcess::ExitStatus>::of(&QProcess::finished), this,
-            [this, job, process, producedPath, profileDir](int exitCode, QProcess::ExitStatus exitStatus) {
+            [this, job, process, producedPath, workDir](int exitCode, QProcess::ExitStatus exitStatus) {
                 m_runningProcesses.remove(job->id());
 
                 bool success =
                     exitStatus == QProcess::NormalExit && exitCode == 0 && QFileInfo::exists(producedPath);
-                if (success && producedPath != job->outputPath()) {
+                if (success) {
                     QFile::remove(job->outputPath());
                     success = QFile::rename(producedPath, job->outputPath());
                 }
@@ -132,11 +136,12 @@ void DocumentEngine::startConversion(ConversionJob *job) {
                                QString::fromUtf8(process->readAllStandardOutput() + process->readAllStandardError()));
                 finishJob(job, success, error);
 
-                QDir(profileDir).removeRecursively();
+                QDir(workDir).removeRecursively();
                 process->deleteLater();
             });
 
-    connect(process, &QProcess::errorOccurred, this, [this, job](QProcess::ProcessError) {
+    connect(process, &QProcess::errorOccurred, this, [this, job, workDir](QProcess::ProcessError error) {
+        if (error == QProcess::FailedToStart) QDir(workDir).removeRecursively();
         if (m_runningProcesses.contains(job->id())) {
             finishJob(job, false, QStringLiteral("Failed to start LibreOffice (soffice)."));
         }

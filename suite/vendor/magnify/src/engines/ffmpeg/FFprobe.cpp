@@ -74,6 +74,10 @@ MediaProbeResult FFprobe::parseJson(const QByteArray &json) {
             result.width = stream.value(QStringLiteral("width")).toInt();
             result.height = stream.value(QStringLiteral("height")).toInt();
 
+            for (const auto &sideData : stream.value(QStringLiteral("side_data_list")).toArray()) {
+                if (qAbs(sideData.toObject().value(QStringLiteral("rotation")).toInt()) % 180 == 90) result.rotated = true;
+            }
+
             const QString rFrameRate = stream.value(QStringLiteral("r_frame_rate")).toString();
             const QStringList parts = rFrameRate.split('/');
             if (parts.size() == 2 && parts[1].toDouble() != 0.0) {

@@ -15,8 +15,8 @@ struct WatchRule {
     bool enabled = true;
 };
 
-// Monitors a set of folders for newly created files and, after a short
-// settle delay (to avoid grabbing a file mid-write), reports them for
+// Monitors a set of folders for newly created files and, once their size
+// stops changing (to avoid grabbing a file mid-write), reports them for
 // conversion according to whichever WatchRule owns that folder. Detection is
 // non-recursive, matching QFileSystemWatcher's own granularity.
 class WatchFolderManager : public QObject {
@@ -35,6 +35,7 @@ signals:
 
 private:
     void onDirectoryChanged(const QString &path);
+    void reportWhenSettled(const QString &fullPath, const QString &path, qint64 size);
 
     QFileSystemWatcher m_watcher;
     QVector<WatchRule> m_rules;

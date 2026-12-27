@@ -32,6 +32,12 @@ namespace lf::ui {
 
 namespace {
 
+#ifdef Q_OS_ANDROID
+constexpr const char* kFontFamily = "Roboto";
+#else
+constexpr const char* kFontFamily = "Segoe UI";
+#endif
+
 class ButtonInteraction final : public QObject {
 public:
     ButtonInteraction(QAbstractButton* button, QStyle* style) : QObject(button), m_button(button), m_style(style)
@@ -278,6 +284,7 @@ const char* pathFor(Icon i)
     case Icon::Warning: return "M1 21h22L12 2 1 21zm12-3h-2v-2h2v2zm0-4h-2v-4h2v4z";
     case Icon::Replay:
         return "M12 5V1L7 6l5 5V7c3.31 0 6 2.69 6 6s-2.69 6-6 6-6-2.69-6-6H4c0 4.42 3.58 8 8 8s8-3.58 8-8-3.58-8-8-8z";
+    case Icon::Menu: return "M3 18h18v-2H3v2zm0-5h18v-2H3v2zm0-7v2h18V6H3z";
     case Icon::Flag: return "M14.4 6L14 4H5v17h2v-7h5.6l.4 2h7V6z";
     case Icon::PictureInPicture:
         return "M19 11h-8v6h8v-6zm4 8V4.98C23 3.88 22.1 3 21 3H3c-1.1 0-2 .88-2 1.98V19c0 1.1.9 2 2 2h18c1.1 0 2-.9 2-2zm-2 .02H3V4.97h18v14.05z";
@@ -426,7 +433,7 @@ void apply(QApplication& app)
     app.setStyle(new SuiteStyle);
 
     QFont f = app.font();
-    f.setFamily(QStringLiteral("Segoe UI"));
+    f.setFamily(QString::fromLatin1(kFontFamily));
     f.setPointSize(10);
     app.setFont(f);
 
@@ -523,7 +530,7 @@ QPixmap cover(const QString& imagePath, const QString& title, const QSize& size,
         g.setColorAt(1.0, placeholderColor(title, 1).darker(330));
         painter.fillRect(QRect(QPoint(0, 0), px), g);
         QFont f;
-        f.setFamily(QStringLiteral("Segoe UI"));
+        f.setFamily(QString::fromLatin1(kFontFamily));
         f.setBold(true);
         f.setPixelSize(int(px.height() * 0.28));
         painter.setFont(f);

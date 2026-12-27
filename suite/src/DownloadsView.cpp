@@ -1,6 +1,9 @@
 #include "DownloadsView.h"
 #include "Theme.h"
 #include "MediaImportService.h"
+#ifdef Q_OS_ANDROID
+#include "AndroidSupport.h"
+#endif
 #include "ui/MainWindow.h"
 #include "core/ConversionJob.h"
 #include "core/JobManager.h"
@@ -70,6 +73,10 @@ QString moveWithoutOverwrite(const QString& source, const QString& directory)
 // Both metadata lookup and downloads use the original Python engine.
 void startDownloadWorker(QProcess& process)
 {
+#ifdef Q_OS_ANDROID
+    process.setProcessEnvironment(QProcessEnvironment::systemEnvironment());
+    process.start(QStandardPaths::findExecutable(QStringLiteral("python")), {QStringLiteral("-u"), qEnvironmentVariable("MEDIA_SUITE_TOOLS") + QStringLiteral("/download_worker.py")});
+#else
     const QString bundled = QCoreApplication::applicationDirPath() + QStringLiteral("/worker/download-worker.exe");
     process.setProcessEnvironment(QProcessEnvironment::systemEnvironment());
     if (QFileInfo::exists(bundled)) {
@@ -78,6 +85,7 @@ void startDownloadWorker(QProcess& process)
     }
     process.start(qEnvironmentVariable("MEDIA_SUITE_PYTHON", "python"),
                   {QStringLiteral("-u"), QStringLiteral(MEDIA_SUITE_SOURCE_DIR "/suite/download_worker.py")});
+#endif
 }
 
 DownloadCard::DownloadCard(QJsonObject request, magnify::ui::MainWindow& converter, QWidget* parent)
@@ -153,10 +161,16 @@ DownloadCard::DownloadCard(QJsonObject request, magnify::ui::MainWindow& convert
         m_progress->setValue(0);
         emit stateChanged();
     });
+#ifdef Q_OS_ANDROID
+    m_folder->setText(QStringLiteral("Share"));
+    connect(m_open, &QPushButton::clicked, this, [this] { androidsupport::openFile(m_path); });
+    connect(m_folder, &QPushButton::clicked, this, [this] { androidsupport::shareFile(m_path); });
+#else
     connect(m_open, &QPushButton::clicked, this, [this] { QDesktopServices::openUrl(QUrl::fromLocalFile(m_path)); });
     connect(m_folder, &QPushButton::clicked, this, [this] {
         QProcess::startDetached(QStringLiteral("explorer.exe"), {QStringLiteral("/select,"), QDir::toNativeSeparators(m_path)});
     });
+#endif
     connect(m_import, &QPushButton::clicked, this, [this] { emit importRequested(m_path); });
     connect(m_convert, &QPushButton::clicked, this, &DownloadCard::OnConvertCallback);
     connect(&m_process, &QProcess::readyReadStandardOutput, this, &DownloadCard::OnReadyReadCallback);
@@ -190,7 +204,11 @@ DownloadCard::~DownloadCard()
     }
     if (m_process.state() != QProcess::NotRunning) {
         m_process.disconnect(this);
+#ifdef Q_OS_ANDROID
+        m_process.kill();
+#else
         QProcess::execute(QStringLiteral("taskkill.exe"), {QStringLiteral("/PID"), QString::number(m_process.processId()), QStringLiteral("/T"), QStringLiteral("/F")});
+#endif
         m_process.waitForFinished(3000);
     }
     if (!m_tempDirectory.isEmpty()) QDir(m_tempDirectory).removeRecursively();
@@ -255,7 +273,11 @@ void DownloadCard::cancel()
         m_process.write("cancel\n");
         QTimer::singleShot(3000, this, [this] {
             if (m_state != QStringLiteral("cancelled") || m_process.state() == QProcess::NotRunning) return;
+#ifdef Q_OS_ANDROID
+            m_process.kill();
+#else
             QProcess::startDetached(QStringLiteral("taskkill.exe"), {QStringLiteral("/PID"), QString::number(m_process.processId()), QStringLiteral("/T"), QStringLiteral("/F")});
+#endif
         });
     }
     emit stateChanged();
@@ -302,8 +324,13 @@ void DownloadCard::updateActions()
     const bool exists = QFileInfo::exists(m_path);
     m_cancel->setVisible(busy);
     m_retry->setVisible(!busy && (m_state == QStringLiteral("error") || m_state == QStringLiteral("cancelled")));
-    m_open->setVisible(exists);
-    m_folder->setVisible(exists);
+#ifdef Q_OS_ANDROID
+    const bool sendable = QFileInfo(m_path).isFile();  // other apps take files, not folders
+#else
+    const bool sendable = exists;
+#endif
+    m_open->setVisible(sendable);
+    m_folder->setVisible(sendable);
     m_import->setVisible(!busy && exists && (QFileInfo(m_path).isDir() || lf::MediaImportService::isVideoFile(m_path)));
     m_outputFormat->setVisible(!m_downloadPaths.isEmpty());
     m_outputFormat->setEnabled(!busy);
@@ -508,7 +535,12 @@ DownloadsView::DownloadsView(magnify::ui::MainWindow& converter, QWidget* parent
     conversionHint->setProperty("muted", true);
     layout->addWidget(conversionHint);
     auto* destination = new QHBoxLayout;
-    m_directory = new QLineEdit(m_settings.value(QStringLiteral("out_dir"), QStandardPaths::writableLocation(QStandardPaths::DownloadLocation)).toString(), body);
+#ifdef Q_OS_ANDROID
+    const QString defaultDirectory = androidsupport::downloadDirectory();
+#else
+    const QString defaultDirectory = QStandardPaths::writableLocation(QStandardPaths::DownloadLocation);
+#endif
+    m_directory = new QLineEdit(m_settings.value(QStringLiteral("out_dir"), defaultDirectory).toString(), body);
     m_directory->setObjectName(QStringLiteral("downloadDirectory"));
     auto* browse = new QPushButton(QStringLiteral("Choose folder"), body);
     destination->addWidget(new QLabel(QStringLiteral("Save to"), body));
@@ -704,6 +736,13 @@ void DownloadsView::OnDownloadCallback()
     m_settings.setValue(QStringLiteral("suite/height"), m_quality->currentData());
     m_settings.setValue(QStringLiteral("suite/autoImport"), m_autoImport->isChecked());
     addDownload(m_searchedUrl, m_title->text(), m_format->currentData().toString(), m_quality->currentData().toInt(), m_playlist->isChecked());
+}
+
+void DownloadsView::lookUp(const QString& url)
+{
+    if (m_probe.state() != QProcess::NotRunning) return;
+    m_url->setText(url);
+    OnSearchCallback();
 }
 
 void DownloadsView::enqueueBrowserDownload(const QUrl& url, const QString& title, const QString& format)

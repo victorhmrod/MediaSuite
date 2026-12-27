@@ -6,7 +6,9 @@
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QHBoxLayout>
+#include <QHash>
 #include <QIcon>
+#include <QInputDialog>
 #include <QLabel>
 #include <QListWidget>
 #include <QMessageBox>
@@ -14,15 +16,18 @@
 #include <QProcess>
 #include <QPushButton>
 #include <QSize>
+#include <QTemporaryDir>
 #include <QTimer>
 #include <QTransform>
-#include <QUuid>
 #include <QVBoxLayout>
 
 #include "core/ConversionJob.h"
 #include "core/HostProcess.h"
 #include "core/JobManager.h"
 #include "engines/pdf/PdfEngine.h"
+
+#include <algorithm>
+#include <memory>
 
 using magnify::core::ConversionJob;
 using magnify::core::JobManager;
@@ -35,30 +40,6 @@ constexpr int RoleSourceIndex = Qt::UserRole + 1;
 constexpr int RolePageNumber = Qt::UserRole + 2;
 constexpr int RoleRotation = Qt::UserRole + 3;
 constexpr QSize kThumbnailSize(120, 160);
-
-// Renders one page to a PNG via pdftoppm at a fixed low DPI (thumbnails
-// only need to be recognizable, not sharp) and returns it scaled to fit
-// kThumbnailSize, or a null QPixmap on failure.
-QPixmap renderThumbnail(const QString &pdfPath, int pageNumber) {
-    const QString prefix = QDir(magnify::core::HostProcess::sharedTempDir())
-                                .filePath(QStringLiteral("magnify_docthumb_%1")
-                                              .arg(QUuid::createUuid().toString(QUuid::WithoutBraces)));
-    QProcess process;
-    magnify::core::HostProcess::start(&process, QStringLiteral("pdftoppm"),
-                                       {QStringLiteral("-png"), QStringLiteral("-singlefile"), QStringLiteral("-r"),
-                                        QStringLiteral("50"), QStringLiteral("-f"), QString::number(pageNumber),
-                                        QStringLiteral("-l"), QString::number(pageNumber), pdfPath, prefix});
-    if (!process.waitForFinished(15000) || process.exitCode() != 0) {
-        return {};
-    }
-    const QString pngPath = prefix + QStringLiteral(".png");
-    QPixmap pixmap(pngPath);
-    QFile::remove(pngPath);
-    if (pixmap.isNull()) {
-        return {};
-    }
-    return pixmap.scaled(kThumbnailSize, Qt::KeepAspectRatio, Qt::SmoothTransformation);
-}
 
 QPixmap rotatePixmap(const QPixmap &pixmap, int degrees) {
     if (degrees == 0 || pixmap.isNull()) {
@@ -75,7 +56,11 @@ DocumentEditorDialog::DocumentEditorDialog(const QString &filePath, JobManager *
 
     auto *layout = new QVBoxLayout(this);
     layout->addWidget(new QLabel(
+#ifdef Q_OS_ANDROID
+        QStringLiteral("Tap pages to select them, then move, rotate or delete them."), this));
+#else
         QStringLiteral("Drag pages to reorder. Select one or more to delete or rotate."), this));
+#endif
 
     m_pageGrid = new QListWidget(this);
     m_pageGrid->setViewMode(QListWidget::IconMode);
@@ -101,6 +86,12 @@ DocumentEditorDialog::DocumentEditorDialog(const QString &filePath, JobManager *
     auto *deleteButton = new QPushButton(QStringLiteral("Delete Selected"), this);
     connect(deleteButton, &QPushButton::clicked, this, &DocumentEditorDialog::deleteSelectedPages);
     pageButtons->addWidget(deleteButton);
+#ifdef Q_OS_ANDROID
+    // A finger scrolls the pages instead of dragging them.
+    auto *moveButton = new QPushButton(QStringLiteral("Move To..."), this);
+    connect(moveButton, &QPushButton::clicked, this, &DocumentEditorDialog::moveSelectedPages);
+    pageButtons->addWidget(moveButton);
+#endif
     pageButtons->addStretch(1);
     layout->addLayout(pageButtons);
 
@@ -129,17 +120,63 @@ bool DocumentEditorDialog::appendSourcePages(const QString &path) {
     const int sourceIndex = m_sources.size();
     m_sources << path;
 
+    // Keeps the room of the picture that comes later.
+    QPixmap blank(kThumbnailSize);
+    blank.fill(Qt::transparent);
     for (int page = 1; page <= pageCount; ++page) {
-        const QPixmap thumbnail = renderThumbnail(path, page);
-        auto *item = new QListWidgetItem(thumbnail.isNull() ? QIcon() : QIcon(thumbnail),
-                                          QStringLiteral("Page %1").arg(page));
+        auto *item = new QListWidgetItem(QIcon(blank), QStringLiteral("Page %1").arg(page));
         item->setData(RoleSourceIndex, sourceIndex);
         item->setData(RolePageNumber, page);
         item->setData(RoleRotation, 0);
         item->setFlags(item->flags() & ~Qt::ItemIsEditable);
         m_pageGrid->addItem(item);
     }
+    renderThumbnails(path, sourceIndex);
     return true;
+}
+
+void DocumentEditorDialog::renderThumbnails(const QString &path, int sourceIndex) {
+    auto folder = std::make_shared<QTemporaryDir>(
+        QDir(magnify::core::HostProcess::sharedTempDir()).filePath(QStringLiteral("magnify_docthumb_XXXXXX")));
+    if (!folder->isValid()) {
+        return; // the pages stay usable without pictures
+    }
+    auto *process = new QProcess(this);
+    auto *timer = new QTimer(process);
+    const auto show = [this, folder, sourceIndex](bool finished) {
+        // Pages are written in order as <prefix>-<number>.png; until the end, the last one may be incomplete.
+        QStringList files = QDir(folder->path()).entryList({QStringLiteral("page-*.png")}, QDir::Files, QDir::Name);
+        if (!finished && !files.isEmpty()) {
+            files.removeLast();
+        }
+        QHash<int, QPixmap> thumbnails;
+        for (const QString &file : std::as_const(files)) {
+            const QString filePath = folder->filePath(file);
+            thumbnails.insert(QFileInfo(file).completeBaseName().section(QLatin1Char('-'), -1).toInt(), QPixmap(filePath));
+            QFile::remove(filePath);
+        }
+        for (int row = 0; !thumbnails.isEmpty() && row < m_pageGrid->count(); ++row) {
+            QListWidgetItem *item = m_pageGrid->item(row);
+            if (item->data(RoleSourceIndex).toInt() != sourceIndex) {
+                continue;
+            }
+            const QPixmap thumbnail = thumbnails.take(item->data(RolePageNumber).toInt());
+            if (!thumbnail.isNull()) {
+                item->setIcon(QIcon(rotatePixmap(thumbnail.scaled(kThumbnailSize, Qt::KeepAspectRatio, Qt::SmoothTransformation),
+                                                 item->data(RoleRotation).toInt())));
+            }
+        }
+    };
+    connect(timer, &QTimer::timeout, this, [show] { show(false); });
+    connect(process, &QProcess::finished, this, [show, process] {
+        show(true);
+        process->deleteLater();
+    });
+    timer->start(200);
+    // A low resolution: thumbnails only need to be recognizable.
+    magnify::core::HostProcess::start(process, QStringLiteral("pdftoppm"),
+                                       {QStringLiteral("-png"), QStringLiteral("-r"), QStringLiteral("50"), path,
+                                        folder->filePath(QStringLiteral("page"))});
 }
 
 void DocumentEditorDialog::insertPdf() {
@@ -163,6 +200,33 @@ void DocumentEditorDialog::deleteSelectedPages() {
     for (QListWidgetItem *item : selected) {
         delete m_pageGrid->takeItem(m_pageGrid->row(item));
     }
+}
+
+void DocumentEditorDialog::moveSelectedPages() {
+    QList<int> rows;
+    for (QListWidgetItem *item : m_pageGrid->selectedItems()) {
+        rows << m_pageGrid->row(item);
+    }
+    if (rows.isEmpty()) {
+        return;
+    }
+    std::sort(rows.begin(), rows.end());
+    const int last = int(m_pageGrid->count() - rows.size() + 1);
+    bool ok = false;
+    const int position = QInputDialog::getInt(this, QStringLiteral("Move pages"), QStringLiteral("New position in the document (1 to %1):").arg(last),
+                                              qMin(rows.first() + 1, last), 1, last, 1, &ok);
+    if (!ok) {
+        return;
+    }
+    QList<QListWidgetItem *> moving;
+    for (int i = int(rows.size()) - 1; i >= 0; --i) {
+        moving.prepend(m_pageGrid->takeItem(rows.at(i)));
+    }
+    for (int i = 0; i < moving.size(); ++i) {
+        m_pageGrid->insertItem(position - 1 + i, moving.at(i));
+        moving.at(i)->setSelected(true);
+    }
+    m_pageGrid->scrollToItem(moving.first());
 }
 
 void DocumentEditorDialog::rotateSelectedPages(int deltaDegrees) {

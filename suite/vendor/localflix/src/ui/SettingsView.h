@@ -11,6 +11,7 @@ class QLabel;
 class QLineEdit;
 class QSlider;
 class QSpinBox;
+class QVBoxLayout;
 
 namespace lf::ui {
 
@@ -22,6 +23,9 @@ class SettingsView : public QWidget {
     Q_OBJECT
 public:
     SettingsView(ApplicationController& app, const QString& engineInfo, Toast* toast, QWidget* parent = nullptr);
+
+    // Puts a group of settings made elsewhere above the last one, About.
+    void addGroup(QWidget* group);
 
 signals:
     void updateAvailable(QString version);
@@ -38,6 +42,7 @@ private:
     ApplicationController& m_app;
     QString m_engineInfo;
     Toast* m_toast;
+    QVBoxLayout* m_groups;
     bool m_loading = false;
 
     QCheckBox* m_autoPlay;

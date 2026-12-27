@@ -38,6 +38,7 @@ CardRow::CardRow(const QString& title, QWidget* parent) : QWidget(parent)
     m_scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAsNeeded);
     m_scroll->viewport()->setAutoFillBackground(false);
     m_content->setAutoFillBackground(false);
+    m_scroll->setProperty("phoneWidth", -1);  // cards scroll sideways, also on a phone
 
     m_empty = new QLabel(this);
     m_empty->setProperty("muted", true);

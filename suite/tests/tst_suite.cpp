@@ -6,6 +6,7 @@
 #include "MpvBackend.h"
 #include "PlayerView.h"
 #include "Theme.h"
+#include "ui/DocumentEditorDialog.h"
 #include "ui/MainWindow.h"
 #include "core/ConversionJob.h"
 #include "core/JobManager.h"
@@ -30,6 +31,7 @@
 #include <QTcpSocket>
 #include <QTemporaryDir>
 #include <QToolButton>
+#include <QListWidget>
 #include <QTableWidget>
 #include <QTimer>
 #include <QJsonDocument>
@@ -37,6 +39,8 @@
 #include <QJsonArray>
 #include <QLabel>
 #include <QCryptographicHash>
+#include <QScopeGuard>
+#include <QSettings>
 #include <QStandardPaths>
 #include <QUuid>
 #include <QElapsedTimer>
@@ -141,7 +145,7 @@ private slots:
         QTemporaryDir temp;
         QVERIFY(temp.isValid());
         const QString settingsOrganization = QStringLiteral("MediaSuiteTests-") + QFileInfo(temp.path()).fileName();
-        QSettings().setValue(QStringLiteral("updates/checkAtStartup"), false);
+        QSettings(QStringLiteral("MediaSuite"), QCoreApplication::applicationName()).setValue(QStringLiteral("updates/checkAtStartup"), false);
         qputenv("MEDIA_SUITE_SETTINGS_ORGANIZATION", settingsOrganization.toUtf8());
         const QString clip = temp.filePath(QStringLiteral("original.mp4"));
         QProcess ffmpeg;
@@ -437,6 +441,15 @@ private slots:
         const auto passLogs = [] { return QDir(magnify::core::HostProcess::sharedTempDir()).entryList({QStringLiteral("compress-*")}).size(); };
         QCOMPARE(passLogs(), 0);
 
+        // A plain conversion of a clip whose width is odd.
+        const QString odd = temp.filePath(QStringLiteral("odd.mkv"));
+        QCOMPARE(QProcess::execute(QStringLiteral("ffmpeg"), {QStringLiteral("-v"), QStringLiteral("error"), QStringLiteral("-f"), QStringLiteral("lavfi"), QStringLiteral("-i"),
+            QStringLiteral("testsrc2=s=853x480:d=1"), QStringLiteral("-c:v"), QStringLiteral("ffv1"), odd}), 0);
+        auto* even = tools.enqueueFile(odd, QStringLiteral("mp4"));
+        QTRY_VERIFY_WITH_TIMEOUT(even->status() == magnify::core::JobStatus::Completed || even->status() == magnify::core::JobStatus::Failed, 60000);
+        QVERIFY2(even->status() == magnify::core::JobStatus::Completed, qPrintable(even->errorMessage()));
+        QCOMPARE(magnify::engines::ffmpeg::FFprobe::probe(even->outputPath()).width, 852);
+
         // A phone clip is stored sideways with a rotation tag. Cut to 3 seconds, without sound.
         const QString phone = temp.filePath(QStringLiteral("phone.mp4"));
         QCOMPARE(QProcess::execute(QStringLiteral("ffmpeg"), {QStringLiteral("-v"), QStringLiteral("error"), QStringLiteral("-display_rotation"), QStringLiteral("90"),
@@ -451,6 +464,32 @@ private slots:
         QVERIFY(cutProbe.audioCodec.isEmpty());
         QVERIFY2(cutProbe.width == 540 && cutProbe.height == 960, qPrintable(QStringLiteral("%1x%2").arg(cutProbe.width).arg(cutProbe.height)));
 
+        // The video editor joins clips of any size, with or without sound; the first one, here an upright phone clip, sets the picture.
+        const QString small = temp.filePath(QStringLiteral("small.mkv"));
+        QVERIFY(makeClip(small, QStringLiteral("321x181"), 25, false, 0));
+        const auto edit = [&](const QStringList& clips, const QString& name) {
+            auto job = std::make_unique<magnify::core::ConversionJob>(clips.first(), temp.filePath(name));
+            job->setExtraInputPaths(clips.mid(1));
+            job->setSourceFormat(QFileInfo(clips.first()).suffix());
+            job->setTargetFormat(QStringLiteral("mp4"));
+            job->setEngineName(QStringLiteral("FFmpeg"));
+            job->setParameters({{QStringLiteral("operation"), QStringLiteral("videoEdit")}});
+            auto* queued = manager.addJob(std::move(job));
+            manager.startQueue();
+            return queued;
+        };
+        auto* joined = edit({phone, small}, QStringLiteral("joined.mp4"));
+        auto* silent = edit({small}, QStringLiteral("silent.mp4"));
+        for (auto* job : {joined, silent}) {
+            QTRY_VERIFY_WITH_TIMEOUT(job->status() == magnify::core::JobStatus::Completed || job->status() == magnify::core::JobStatus::Failed, 60000);
+            QVERIFY2(job->status() == magnify::core::JobStatus::Completed, qPrintable(job->errorMessage()));
+        }
+        const auto joinedProbe = magnify::engines::ffmpeg::FFprobe::probe(joined->outputPath());
+        QVERIFY2(joinedProbe.width == 720 && joinedProbe.height == 1280 && !joinedProbe.audioCodec.isEmpty(), qPrintable(QStringLiteral("%1x%2").arg(joinedProbe.width).arg(joinedProbe.height)));
+        QVERIFY2(qAbs(joinedProbe.durationSeconds - 12) < 0.3, qPrintable(QString::number(joinedProbe.durationSeconds)));
+        const auto silentProbe = magnify::engines::ffmpeg::FFprobe::probe(silent->outputPath());
+        QVERIFY2(silentProbe.width == 320 && silentProbe.height == 180 && qAbs(silentProbe.durationSeconds - 6) < 0.3, qPrintable(QString::number(silentProbe.durationSeconds)));
+
         // Cancelling or removing a job in the second pass leaves nothing behind.
         for (const bool remove : {false, true}) {
             auto* job = tools.enqueueFile(wide, QStringLiteral("mp4"), {{QStringLiteral("targetSizeBytes"), 1'000'000}});
@@ -462,7 +501,128 @@ private slots:
             QTRY_VERIFY_WITH_TIMEOUT(!QFile::exists(output) && passLogs() == 0, 5000);
         }
         tools.close();
-        QSettings().remove(QStringLiteral("compress"));
+        QSettings(QStringLiteral("MediaSuite"), QCoreApplication::applicationName()).remove(QStringLiteral("compress"));
+    }
+
+    // Document conversion next to files that have the name LibreOffice gives its result, and a failure in between.
+    void watchedFolderConvertsEachFileOnce()
+    {
+        if (QStandardPaths::findExecutable(QStringLiteral("ffmpeg")).isEmpty()) QSKIP("FFmpeg was not found.");
+        QTemporaryDir temp;
+        const QString folder = temp.filePath(QStringLiteral("watched"));
+        QVERIFY(QDir().mkpath(folder));
+        const QString sound = temp.filePath(QStringLiteral("sound.wav"));
+        QCOMPARE(QProcess::execute(QStringLiteral("ffmpeg"), {QStringLiteral("-v"), QStringLiteral("error"), QStringLiteral("-f"), QStringLiteral("lavfi"),
+            QStringLiteral("-i"), QStringLiteral("sine=duration=2"), sound}), 0);
+        QFile source(sound);
+        QVERIFY(source.open(QIODevice::ReadOnly));
+        const QByteArray data = source.readAll();
+
+        QSettings settings(QStringLiteral("MediaSuite"), QCoreApplication::applicationName());
+        settings.beginWriteArray(QStringLiteral("watchFolders/rules"));
+        settings.setArrayIndex(0);
+        settings.setValue(QStringLiteral("folderPath"), folder);
+        settings.setValue(QStringLiteral("targetExt"), QStringLiteral("mp3"));
+        settings.endArray();
+        const auto forget = qScopeGuard([] { QSettings(QStringLiteral("MediaSuite"), QCoreApplication::applicationName()).remove(QStringLiteral("watchFolders")); });
+        magnify::ui::MainWindow tools;
+
+        // A copy that takes longer than the pause before a new file is used.
+        QFile copy(folder + QStringLiteral("/sound.wav"));
+        QVERIFY(copy.open(QIODevice::WriteOnly));
+        for (int part = 0; part < 6; ++part) {
+            copy.write(data.mid(part * (data.size() / 6 + 1), data.size() / 6 + 1));
+            copy.flush();
+            QTest::qWait(500);
+            QVERIFY(tools.jobManager().jobs().isEmpty());
+        }
+        copy.close();
+        QTRY_COMPARE_WITH_TIMEOUT(tools.jobManager().jobs().size(), 1, 8000);
+        auto* job = tools.jobManager().jobs().first();
+        QTRY_COMPARE_WITH_TIMEOUT(job->status(), magnify::core::JobStatus::Completed, 20000);
+        QVERIFY(qAbs(magnify::engines::ffmpeg::FFprobe::probe(job->outputPath()).durationSeconds - 2) < 0.2);
+        QTest::qWait(5000);
+        QCOMPARE(tools.jobManager().jobs().size(), 1);
+    }
+
+    void pdfEditorOpensBeforeItsThumbnails()
+    {
+        QTemporaryDir temp;
+        QPixmap picture(20, 30);
+        picture.fill(Qt::red);
+        QVERIFY(picture.save(temp.filePath(QStringLiteral("picture.png"))));
+        // Copies of this program stand in for the tools; see main().
+        for (const QString& tool : {QStringLiteral("qpdf.exe"), QStringLiteral("pdftoppm.exe")})
+            QVERIFY(QFile::copy(QCoreApplication::applicationFilePath(), temp.filePath(tool)));
+        const QByteArray path = qgetenv("PATH");
+        const auto restore = qScopeGuard([&path] { qputenv("PATH", path); });
+        qputenv("PATH", QDir::toNativeSeparators(temp.path()).toLocal8Bit() + ';' + path);
+
+        magnify::core::JobManager manager;
+        {
+            magnify::ui::DocumentEditorDialog editor(temp.filePath(QStringLiteral("book.pdf")), &manager);
+            auto* pages = editor.findChild<QListWidget*>();
+            QCOMPARE(pages->count(), 3);
+            const auto drawn = [pages](int row) { return pages->item(row)->icon().pixmap(120, 160).toImage().pixelColor(60, 60).alpha() == 255; };
+            QVERIFY(!drawn(2));
+            // Changes made before the pictures arrive are kept.
+            pages->item(1)->setSelected(true);
+            for (auto* button : editor.findChildren<QPushButton*>())
+                if (button->text() == QStringLiteral("Rotate Right")) button->click();
+            delete pages->takeItem(0);
+            QTRY_VERIFY_WITH_TIMEOUT(drawn(0) && drawn(1), 10000);
+            const QSize turned = pages->item(0)->icon().availableSizes().first();
+            const QSize upright = pages->item(1)->icon().availableSizes().first();
+            QVERIFY(turned.width() > turned.height() && upright.height() > upright.width());
+        }
+        // Closing the editor while it is still drawing is fine and leaves nothing behind.
+        { magnify::ui::DocumentEditorDialog closed(temp.filePath(QStringLiteral("book.pdf")), &manager); }
+        QCOMPARE(QDir(magnify::core::HostProcess::sharedTempDir()).entryList({QStringLiteral("magnify_docthumb_*")}).size(), 0);
+    }
+
+    void documentConversionKeepsOtherFiles()
+    {
+        QTemporaryDir temp;
+        // Stands in for LibreOffice, with the arguments DocumentEngine passes. cmd splits -env:X=Y in two.
+        QFile program(temp.filePath(QStringLiteral("soffice.bat")));
+        QVERIFY(program.open(QIODevice::WriteOnly));
+        program.write("@echo off\r\nif \"%~n9\"==\"bad\" exit 1\r\necho converted>\"%~8\\%~n9.%~6\"\r\n");
+        program.close();
+        const auto write = [&temp](const QString& name, const QByteArray& text) {
+            QFile file(temp.filePath(name));
+            if (file.open(QIODevice::WriteOnly)) file.write(text);
+            return file.fileName();
+        };
+        const auto read = [](const QString& path) {
+            QFile file(path);
+            return file.open(QIODevice::ReadOnly) ? file.readAll().trimmed() : QByteArray("missing");
+        };
+        const QString source = write(QStringLiteral("report.docx"), "original");
+        const QString other = write(QStringLiteral("report.odt"), "another document");
+        const QString broken = write(QStringLiteral("bad.docx"), "broken");
+        const QByteArray path = qgetenv("PATH");
+        const auto restore = qScopeGuard([&path] { qputenv("PATH", path); });
+        qputenv("PATH", QDir::toNativeSeparators(temp.path()).toLocal8Bit() + ';' + path);
+
+        magnify::ui::MainWindow tools;
+        QCOMPARE(tools.enqueueFile(write(QStringLiteral("cube.obj"), "v 0 0 0"), QStringLiteral("stl"))->engineName(), QStringLiteral("3D Model Tools"));
+        tools.jobManager().removeJob(tools.jobManager().jobs().first()->id());
+        tools.jobManager().setMaxConcurrentJobs(1);
+        auto* failed = tools.enqueueFile(broken, QStringLiteral("odt"));
+        auto* same = tools.enqueueFile(source, QStringLiteral("docx"));
+        auto* taken = tools.enqueueFile(source, QStringLiteral("odt"));
+        tools.jobManager().startQueue();
+        // The message about the failed one stays open and does not hold the others.
+        QTRY_COMPARE_WITH_TIMEOUT(taken->status(), magnify::core::JobStatus::Completed, 20000);
+        QCOMPARE(failed->status(), magnify::core::JobStatus::Failed);
+        QCOMPARE(tools.findChildren<QMessageBox*>().size(), 1);
+        QCOMPARE(same->status(), magnify::core::JobStatus::Completed);
+        QCOMPARE(read(source), QByteArray("original"));
+        QCOMPARE(read(other), QByteArray("another document"));
+        QCOMPARE(read(same->outputPath()), QByteArray("converted"));
+        QCOMPARE(read(taken->outputPath()), QByteArray("converted"));
+        QVERIFY(same->outputPath() != source && taken->outputPath() != other);
+        QCOMPARE(QDir(magnify::core::HostProcess::sharedTempDir()).entryList({QStringLiteral("magnify_soffice_*")}).size(), 0);
     }
 
     // Claude's connector end to end: MediaSuiteMcp.exe over stdio, the control socket and the real window.
@@ -576,6 +736,7 @@ private slots:
         QVERIFY(failed(callTool(QStringLiteral("convert_file"), {{QStringLiteral("path"), QStringLiteral("clip.mp4")}, {QStringLiteral("format"), QStringLiteral("mp3")}})));
         QVERIFY(failed(callTool(QStringLiteral("convert_file"), {{QStringLiteral("path"), clip}, {QStringLiteral("format"), QStringLiteral("docx")}})));
         QVERIFY(failed(callTool(QStringLiteral("convert_file"), {{QStringLiteral("path"), temp.filePath(QStringLiteral("none.mp4"))}, {QStringLiteral("format"), QStringLiteral("mp3")}})));
+        window.findChild<magnify::ui::MainWindow*>()->jobManager().pauseQueue();  // as after starting Media Suite
         const QJsonObject queued = callTool(QStringLiteral("convert_file"),
             {{QStringLiteral("path"), QDir::toNativeSeparators(clip)}, {QStringLiteral("format"), QStringLiteral("wav")}, {QStringLiteral("output_directory"), temp.filePath(QStringLiteral("converted"))}});
         QVERIFY2(!failed(queued), qPrintable(QJsonDocument(queued).toJson()));
@@ -620,6 +781,18 @@ private slots:
 
 int main(int argc, char** argv)
 {
+    const QString program = QFileInfo(QString::fromLocal8Bit(argv[0])).completeBaseName();
+    if (program == QStringLiteral("qpdf")) {  // --show-npages <pdf>, with warnings about the file
+        std::puts("3");
+        return 3;
+    }
+    if (program == QStringLiteral("pdftoppm")) {  // -png -r 50 <pdf> <prefix>
+        QThread::msleep(500);
+        const QString prefix = QString::fromLocal8Bit(argv[5]);
+        for (int page = 1; page <= 3; ++page)
+            if (!QFile::copy(QFileInfo(QString::fromLocal8Bit(argv[4])).dir().filePath(QStringLiteral("picture.png")), QStringLiteral("%1-%2.png").arg(prefix).arg(page))) return 1;
+        return 0;
+    }
     QApplication app(argc, argv);
     app.setApplicationName(QStringLiteral("MediaSuiteTests"));
     lf::ui::Theme::apply(app);

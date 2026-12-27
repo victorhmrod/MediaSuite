@@ -1,5 +1,9 @@
 #include "PlayerView.h"
 
+#ifdef Q_OS_ANDROID
+#include "AndroidSupport.h"
+#endif
+
 #include "CenterCard.h"
 #include "Format.h"
 #include "MpvBackend.h"
@@ -282,6 +286,9 @@ void PlayerView::buildUi()
     buttons->addWidget(m_audioButton);
     buttons->addWidget(m_subtitleButton);
     buttons->addWidget(m_pipButton);
+#ifdef Q_OS_ANDROID
+    m_pipButton->setVisible(androidsupport::supportsPictureInPicture());
+#endif
     buttons->addWidget(m_fullscreenButton);
 
     // What picture in picture hides: everything but play/pause, the seek bar and the way back.
@@ -491,6 +498,13 @@ bool PlayerView::controlsAreHot() const
 
 void PlayerView::showControls()
 {
+#ifdef Q_OS_ANDROID
+    if (m_pip) {  // Android draws its own controls over the small window, which gets no touches
+        m_controls->hide();
+        placeSkipButton();
+        return;
+    }
+#endif
     if (!m_controls->isVisible() || (!m_pip && !m_topBar->isVisible())) {
         m_controls->show();
         if (!m_pip) m_topBar->show();

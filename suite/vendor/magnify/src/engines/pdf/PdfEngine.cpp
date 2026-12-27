@@ -401,7 +401,8 @@ int PdfEngine::pageCount(const QString &filePath) {
     QProcess probe;
     magnify::core::HostProcess::start(&probe, QStringLiteral("qpdf"),
                                        {QStringLiteral("--show-npages"), filePath});
-    if (!probe.waitForFinished(10000) || probe.exitCode() != 0) {
+    // qpdf exits 3 for "warnings only", with a usable answer.
+    if (!probe.waitForFinished(10000) || (probe.exitCode() != 0 && probe.exitCode() != 3)) {
         return -1;
     }
     bool ok = false;

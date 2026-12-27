@@ -45,7 +45,8 @@ enum class Icon {
     Warning,
     Replay,
     Flag,
-    PictureInPicture
+    PictureInPicture,
+    Menu
 };
 
 namespace Colors {

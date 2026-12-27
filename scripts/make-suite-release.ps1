@@ -18,7 +18,11 @@ $portable = Join-Path $repo "dist\MediaSuite-$version-win64.zip"
 $extensionVersion = (Get-Content -LiteralPath "$repo\extension\manifest.json" -Raw | ConvertFrom-Json).version
 $extension = Join-Path $repo "dist\MediaSuite-Chrome-extension-$extensionVersion.zip"
 $claude = Join-Path $repo "dist\MediaSuite-Claude-$version.mcpb"
-$checksums = foreach ($asset in $installer, $portable, $extension, $claude) {
+$assets = @($installer, $portable, $extension, $claude)
+# scripts\build-android.py makes the APK; run it first to include it.
+$android = Join-Path $repo "dist\MediaSuite-$version-android-arm64.apk"
+if (Test-Path -LiteralPath $android) { $assets += $android }
+$checksums = foreach ($asset in $assets) {
     "$((Get-FileHash -LiteralPath $asset -Algorithm SHA256).Hash.ToLowerInvariant())  $(Split-Path -Leaf $asset)"
 }
 $checksums | Set-Content -LiteralPath "$repo\dist\SHA256SUMS.txt" -Encoding ascii

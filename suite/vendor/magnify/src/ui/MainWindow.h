@@ -104,6 +104,7 @@ private:
     void showQueueContextMenu(const QPoint &pos);
     void showMediaInfo(const QUuid &jobId);
     void onQueueRowsMoved();
+    void moveQueueRow(const QUuid &jobId, int step);
     void removeRowForJob(const QUuid &jobId);
 
     std::unique_ptr<magnify::engines::ffmpeg::FFmpegMediaEngine> m_ffmpegEngine;

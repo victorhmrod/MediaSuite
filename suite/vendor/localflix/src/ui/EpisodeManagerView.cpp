@@ -224,7 +224,11 @@ EpisodeManagerView::EpisodeManagerView(ApplicationController& app, LibraryAction
     m_unwatched = mkButton(Icon::Replay, QStringLiteral("Mark unwatched"), QStringLiteral("Mark the selected episodes as not watched"));
     m_showPaths = new QCheckBox(QStringLiteral("Show file paths"), this);
     m_showPaths->setChecked(true);
+#ifdef Q_OS_ANDROID
+    m_hint = new QLabel(QStringLiteral("Tap episodes to select them; Move up and Move down set the playback order"), this);
+#else
     m_hint = new QLabel(QStringLiteral("Drag episodes to set the playback order"), this);
+#endif
     m_hint->setProperty("muted", true);
 
     auto* bar = new QHBoxLayout;
@@ -283,6 +287,11 @@ EpisodeManagerView::EpisodeManagerView(ApplicationController& app, LibraryAction
     root->addWidget(m_tree, 1);
 
     connect(m_showPaths, &QCheckBox::toggled, this, [this](bool on) { m_tree->setColumnHidden(ColFile, !on); });
+#ifdef Q_OS_ANDROID
+    // A phone has no room for the paths next to the titles.
+    m_showPaths->setChecked(false);
+    header->resizeSection(ColProgress, header->sectionSize(ColProgress) / 2);
+#endif
     connect(m_tree, &QTreeWidget::itemChanged, this, &EpisodeManagerView::onItemChanged);
     connect(m_tree, &QTreeWidget::itemActivated, this, &EpisodeManagerView::onItemActivated);
     connect(m_tree, &QTreeWidget::itemSelectionChanged, this, &EpisodeManagerView::updateButtons);
@@ -788,8 +797,13 @@ void EpisodeManagerView::onContextMenu(const QPoint& pos)
     menu.addSeparator();
     if (single && missing)
         menu.addAction(Theme::icon(Icon::Warning, Colors::warning, 18), QStringLiteral("Locate missing file…"), this, [this, mediaId] { m_actions->locateMissing(mediaId); });
+#ifdef Q_OS_ANDROID
+    const QString reveal = QStringLiteral("Share file");
+#else
+    const QString reveal = QStringLiteral("Show file in Explorer");
+#endif
     if (single)
-        menu.addAction(QStringLiteral("Show file in Explorer"), this, [this, first] {
+        menu.addAction(reveal, this, [this, first] {
             const auto e = m_app.library().episode(first->data(0, RoleId).toLongLong());
             if (e) m_actions->revealInExplorer(e->file.path);
         });

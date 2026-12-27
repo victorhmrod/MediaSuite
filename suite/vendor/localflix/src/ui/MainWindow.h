@@ -49,9 +49,24 @@ public:
     // plays, and goes back to what it was (size, position, maximized) when it is left.
     void setPictureInPicture(bool on);
     bool isPictureInPicture() const { return m_pip; }
+    // True while downloads or conversions are running or waiting.
+    bool hasActiveJobs() const;
+#ifdef Q_OS_ANDROID
+    bool hasRunningJobs() const;
+    // Android opened or closed the small window.
+    void pictureInPictureChanged(bool on);
+    // The Back button: closes the menu, leaves the player or goes Home. False when there is nowhere to go back to.
+    bool goBack();
+    // Opens the download page with a link shared from another app.
+    void openSharedLink(const QString& url);
+#endif
 
 protected:
     void closeEvent(QCloseEvent* event) override;
+#ifdef Q_OS_ANDROID
+    void resizeEvent(QResizeEvent* event) override;
+    bool eventFilter(QObject* object, QEvent* event) override;
+#endif
     void showEvent(QShowEvent* event) override;
 
 private slots:
@@ -74,6 +89,11 @@ private:
     MpvBackend* m_backend;
 
     QFrame* m_sidebar;
+#ifdef Q_OS_ANDROID
+    void setDrawerOpen(bool open);
+    QFrame* m_topBar;
+    QWidget* m_shade;  // covers the page behind the open menu; a tap closes it
+#endif
     QStackedWidget* m_stack;
     QButtonGroup* m_navGroup;
     QToolButton* m_navButtons[6] = {};

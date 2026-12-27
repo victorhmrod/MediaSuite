@@ -7,6 +7,7 @@
 #include <QHeaderView>
 #include <QLabel>
 #include <QPushButton>
+#include <QCoreApplication>
 #include <QSettings>
 #include <QTableWidget>
 #include <QTime>
@@ -56,7 +57,7 @@ CompressDialog::CompressDialog(const QStringList &files, QWidget *parent) : QDia
     m_size->setRange(0.5, 10000);
     m_size->setDecimals(1);
     m_size->setSuffix(QStringLiteral(" MB"));
-    m_size->setValue(QSettings().value(QStringLiteral("compress/megabytes"), 8.0).toDouble());
+    m_size->setValue(QSettings(QStringLiteral("MediaSuite"), QCoreApplication::applicationName()).value(QStringLiteral("compress/megabytes"), 8.0).toDouble());
     for (const auto &[label, megabytes] : presets) {
         auto *button = new QPushButton(label, this);
         button->setCheckable(true);
@@ -123,7 +124,7 @@ CompressDialog::CompressDialog(const QStringList &files, QWidget *parent) : QDia
     m_start->setProperty("variant", QStringLiteral("primary"));
     m_start->setDefault(true);
     connect(m_start, &QPushButton::clicked, this, [this] {
-        QSettings().setValue(QStringLiteral("compress/megabytes"), m_size->value());
+        QSettings(QStringLiteral("MediaSuite"), QCoreApplication::applicationName()).setValue(QStringLiteral("compress/megabytes"), m_size->value());
         accept();
     });
     options->addWidget(m_start);

@@ -71,7 +71,11 @@ CollectionsView::CollectionsView(ApplicationController& app, LibraryActions* act
     m_entries->setContextMenuPolicy(Qt::CustomContextMenu);
     m_entries->setIconSize(QSize(20, 20));
     m_entries->setSpacing(2);
+#ifdef Q_OS_ANDROID
+    auto* hint = new QLabel(QStringLiteral("Hold an entry to move it or remove it. Tap twice to open."), this);
+#else
     auto* hint = new QLabel(QStringLiteral("Drag entries to change the order. Double-click to open."), this);
+#endif
     hint->setProperty("muted", true);
 
     auto* detail = new QVBoxLayout;
@@ -366,6 +370,15 @@ void CollectionsView::entryMenu(const QPoint& pos)
     m_entries->setCurrentItem(item);
     QMenu menu(this);
     menu.addAction(item->data(RoleType).toInt() == 0 ? QStringLiteral("Open show") : QStringLiteral("Play movie"), this, [this, item] { activateEntry(item); });
+    for (const int step : {-1, 1}) {
+        const int target = m_entries->row(item) + step;
+        if (target < 0 || target >= m_entries->count()) continue;
+        menu.addAction(step < 0 ? QStringLiteral("Move up") : QStringLiteral("Move down"), this, [this, item, target] {
+            m_entries->insertItem(target, m_entries->takeItem(m_entries->row(item)));
+            m_entries->setCurrentItem(item);
+            persistOrder();
+        });
+    }
     menu.addAction(Theme::icon(Icon::Delete, Colors::danger, 18), QStringLiteral("Remove from collection"), this, [this] { removeSelectedEntry(); });
     menu.exec(m_entries->viewport()->mapToGlobal(pos));
 }

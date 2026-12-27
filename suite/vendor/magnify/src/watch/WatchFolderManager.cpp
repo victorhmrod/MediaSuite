@@ -52,17 +52,27 @@ void WatchFolderManager::onDirectoryChanged(const QString &path) {
 
     for (const QString &fileName : newFiles) {
         const QString fullPath = dir.filePath(fileName);
-        QTimer::singleShot(SettleDelayMs, this, [this, fullPath, path]() {
-            if (!QFileInfo::exists(fullPath)) {
-                return; // moved/deleted during the settle delay
-            }
-            for (const WatchRule &rule : m_rules) {
-                if (rule.enabled && rule.folderPath == path) {
-                    emit fileDetected(fullPath, rule);
-                }
-            }
-        });
+        reportWhenSettled(fullPath, path, QFileInfo(fullPath).size());
     }
+}
+
+void WatchFolderManager::reportWhenSettled(const QString &fullPath, const QString &path, qint64 size) {
+    QTimer::singleShot(SettleDelayMs, this, [this, fullPath, path, size]() {
+        const QFileInfo file(fullPath);
+        if (!file.exists()) {
+            return; // moved/deleted during the settle delay
+        }
+        if (file.size() != size) {
+            reportWhenSettled(fullPath, path, file.size()); // still being copied
+            return;
+        }
+        const QVector<WatchRule> rules = m_rules;
+        for (const WatchRule &rule : rules) {
+            if (rule.enabled && rule.folderPath == path) {
+                emit fileDetected(fullPath, rule);
+            }
+        }
+    });
 }
 
 } // namespace magnify::watch

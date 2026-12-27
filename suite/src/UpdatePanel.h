@@ -5,6 +5,7 @@
 #include <QNetworkAccessManager>
 #include <QPointer>
 #include <QSaveFile>
+#include <QCoreApplication>
 #include <QSettings>
 #include <QUrl>
 #include <memory>
@@ -34,7 +35,7 @@ private:
     QByteArray token() const;
     QUrl m_apiUrl;
     QString m_credentialTarget;
-    QSettings m_settings;
+    QSettings m_settings{QStringLiteral("MediaSuite"), QCoreApplication::applicationName()};
     QNetworkAccessManager m_network;
     QPointer<QNetworkReply> m_reply;
     std::unique_ptr<QSaveFile> m_output;

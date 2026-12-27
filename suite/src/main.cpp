@@ -1,5 +1,11 @@
 #include "ApplicationController.h"
+#ifdef Q_OS_ANDROID
+#include "AndroidSupport.h"
+#include "NetworkConnector.h"
+#include "SettingsView.h"
+#else
 #include "BrowserLink.h"
+#endif
 #include "ControlServer.h"
 #include "MainWindow.h"
 #include "MpvBackend.h"
@@ -64,19 +70,28 @@ int main(int argc, char* argv[])
 
     // The GL format must be chosen before QApplication exists: libmpv's renderer needs 3.x.
     QSurfaceFormat fmt;
+#ifdef Q_OS_ANDROID
+    fmt.setRenderableType(QSurfaceFormat::OpenGLES);
+    fmt.setVersion(3, 0);
+    androidsupport::configureEnvironment();
+#else
     fmt.setVersion(3, 3);
     fmt.setProfile(QSurfaceFormat::CoreProfile);
+#endif
     fmt.setSwapInterval(1);
     QSurfaceFormat::setDefaultFormat(fmt);
 
     QApplication app(argc, argv);
+#ifndef Q_OS_ANDROID
     qputenv("PATH", (QCoreApplication::applicationDirPath() + QLatin1Char(';') + qEnvironmentVariable("PATH")).toLocal8Bit());
+#endif
     QCoreApplication::setApplicationName(QStringLiteral("MediaSuite"));
     QCoreApplication::setOrganizationName(QString());  // data lives in %APPDATA%\MediaSuite
     QCoreApplication::setApplicationVersion(QStringLiteral(MEDIA_SUITE_VERSION));
     app.setWindowIcon(QIcon(QStringLiteral(":/icons/media-suite.png")));
     lf::ui::Theme::apply(app);
 
+#ifndef Q_OS_ANDROID
     // A link from the browser extension goes to the Media Suite already open instead of a second window.
     const QString browserLink = browserlink::linkFromArguments(app.arguments());
     const bool primary = browserlink::claimPrimaryInstance();
@@ -90,18 +105,30 @@ int main(int argc, char* argv[])
     browserlink::Server linkServer;
     if (primary) linkServer.listen();
     browserlink::registerProtocolIfMissing(QCoreApplication::applicationFilePath());
+#endif
 
     const QString dataDir = lf::ApplicationController::defaultDataDir();
     installLogging(dataDir);
 
     QString error;
+#ifdef Q_OS_ANDROID
+    if (!androidsupport::prepareTools(&error)) {
+        QMessageBox::critical(nullptr, QStringLiteral("Media Suite"), QStringLiteral("The bundled tools could not be prepared.\n\n%1").arg(error));
+        return 5;
+    }
+    QDir::setCurrent(androidsupport::storageRoot());  // where file dialogs open
+#endif
     if (!lf::MpvBackend::libraryAvailable(&error)) {
         QMessageBox::critical(nullptr, QStringLiteral("MediaSuite"),
                               QStringLiteral("The video engine could not be loaded.\n\n%1\n\nReinstall Media Suite or copy libmpv-2.dll next to MediaSuite.exe.").arg(error));
         return 2;
     }
 
-    auto backend = std::make_unique<lf::MpvBackend>(lf::MpvBackend::Options{});
+    lf::MpvBackend::Options engineOptions;
+#ifdef Q_OS_ANDROID
+    engineOptions.hwdec = QStringLiteral("mediacodec-copy");
+#endif
+    auto backend = std::make_unique<lf::MpvBackend>(engineOptions);
     if (!backend->isValid()) {
         QMessageBox::critical(nullptr, QStringLiteral("MediaSuite"), QStringLiteral("The video engine failed to start.\n\n%1").arg(backend->initError()));
         return 3;
@@ -121,6 +148,43 @@ int main(int argc, char* argv[])
         // The window (and the video widget's libmpv render context) must die
         // before the controller tears down the engine.
         lf::ui::MainWindow window(controller, engine);
+#ifdef Q_OS_ANDROID
+        androidsupport::adaptInterface(window, [&window] { return window.goBack(); });
+        control::Server controlServer(window, controller);
+        window.findChild<lf::ui::SettingsView*>()->addGroup(new NetworkConnector(controlServer));
+        androidsupport::setPictureInPictureHandlers([&window](bool on) { window.pictureInPictureChanged(on); },
+                                                    [&controller] { controller.playback().togglePause(); });
+        // Android stops an application that left the screen unless it says that it is working.
+        QTimer jobsWatch;
+        int idleSeconds = 0;
+        bool working = false;
+        QObject::connect(&jobsWatch, &QTimer::timeout, &window, [&] {
+            idleSeconds = window.hasRunningJobs() ? 0 : idleSeconds + 1;
+            // The next job of a queue may take a moment to start.
+            const bool now = idleSeconds == 0 || (working && idleSeconds < 5);
+            if (now != working) androidsupport::setBackgroundWork(now ? QStringLiteral("Downloading or converting") : QString());
+            working = now;
+        });
+        jobsWatch.start(1000);
+        window.showMaximized();
+        const auto openShared = [&window] {
+            const QString link = androidsupport::takeSharedLink();
+            if (!link.isEmpty()) window.openSharedLink(link);
+        };
+        QObject::connect(&app, &QGuiApplication::applicationStateChanged, &window, [openShared, &controller](Qt::ApplicationState state) {
+            if (state == Qt::ApplicationActive) openShared();
+            // Off screen; the small picture in picture window counts as on screen.
+            if (state == Qt::ApplicationSuspended && controller.playback().state() == lf::PlaybackState::Playing) controller.playback().setPaused(true);
+        });
+        QTimer::singleShot(0, &window, [&window, openShared] {
+            if (!androidsupport::hasStorageAccess()) {
+                QMessageBox::information(&window, QStringLiteral("Access to your files"),
+                    QStringLiteral("Media Suite saves downloads and opens your videos in the phone's storage. Allow access to all files on the next screen, then come back."));
+                androidsupport::requestStorageAccess();
+            }
+            openShared();
+        });
+#else
         window.show();
         // Claude's connector (MediaSuiteMcp.exe) talks to the first Media Suite of this Windows user.
         control::Server controlServer(window, controller);
@@ -131,6 +195,7 @@ int main(int argc, char* argv[])
         QObject::connect(&linkServer, &browserlink::Server::linkReceived, &window, [&window](const QString& link) { browserlink::open(window, link); });
         if (!browserLink.isEmpty())
             QTimer::singleShot(0, &window, [&window, browserLink] { browserlink::open(window, browserLink); });
+#endif
         if (app.arguments().contains(QStringLiteral("--downloads")))
             window.findChild<QToolButton*>(QStringLiteral("nav_downloads"))->click();
         if (app.arguments().contains(QStringLiteral("--tools")))
@@ -139,6 +204,9 @@ int main(int argc, char* argv[])
             window.navigateTo(lf::ui::Page::Settings);
         // `--screenshot <png>`: render the window with Qt itself, then exit (docs / smoke test).
         const QStringList args = app.arguments();
+#ifdef Q_OS_ANDROID
+        const QString browserLink;
+#endif
         // Never from a browser link: a web page could choose where the file is written.
         if (const int i = int(args.indexOf(QStringLiteral("--screenshot"))); browserLink.isEmpty() && i >= 0 && i + 1 < args.size()) {
             const QString target = args.at(i + 1);

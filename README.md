@@ -9,13 +9,15 @@ files without switching applications. The interface and documentation are in Eng
 
 ## Download and install
 
-Get the Windows x64 installer from the
+Get the Windows x64 installer or the Android app from the
 [latest release](https://github.com/victorhmrod/MediaSuite/releases/latest):
 
-- **MediaSuite-1.8.0-setup.exe** installs for your user account by default, adds a
+- **MediaSuite-1.9.0-setup.exe** installs for your user account by default, adds a
   Start Menu shortcut, and supports uninstalling from Windows Settings.
-- **MediaSuite-1.8.0-win64.zip** is portable: extract it and run `MediaSuite.exe`.
-- **MediaSuite-Claude-1.8.0.mcpb** adds Media Suite to Claude Desktop (see below).
+- **MediaSuite-1.9.0-win64.zip** is portable: extract it and run `MediaSuite.exe`.
+- **MediaSuite-1.9.0-android-arm64.apk** is for Android 8 or later on 64-bit ARM
+  phones and tablets (see [Android version](#android-version)).
+- **MediaSuite-Claude-1.9.0.mcpb** adds Media Suite to Claude Desktop (see below).
 - **SHA256SUMS.txt** contains checksums for the downloads.
 
 Python and Qt are bundled. FFmpeg and FFprobe are included in the published
@@ -73,7 +75,7 @@ using an existing data folder.
 
 Install Media Suite 1.7.0 or later first, and open it once.
 
-- **Claude Desktop:** download `MediaSuite-Claude-1.8.0.mcpb` from the release
+- **Claude Desktop:** download `MediaSuite-Claude-1.9.0.mcpb` from the release
   and install it on Claude's extensions page. If your Claude has no such page,
   add the connector to `claude_desktop_config.json` instead, with the folder
   where Media Suite is installed, then close Claude completely and reopen it:
@@ -132,6 +134,32 @@ See [suite/README.md](suite/README.md) for configuration, optional dependencies,
 data locations, packaging, and test details. The original Python downloader is
 retained in `yt_downloader.py`; the integrated native application is built by
 CMake. LocalFlix and MagnifyFactory sources are included under `suite/vendor`.
+
+## Android version
+
+`python scripts/build-android.py` builds `dist/MediaSuite-<version>-android-arm64.apk` from the same sources
+(Android 8 or later, 64-bit ARM). It needs Qt 6.7.3 for `android_arm64_v8a`, JDK 17, the Android SDK and
+NDK r27c; the script downloads the other parts at fixed versions. The APK is signed with
+`media-suite.p12` and `password.txt` from `MediaSuite-signing` in the home folder, or from `MEDIA_SUITE_SIGNING`.
+Keep a private backup of that folder: updates only install over an app signed with the same key.
+
+It was tested on an Android 16 emulator; other versions and real devices were not tested. In that test YouTube often
+asked for a sign-in ("confirm you're not a bot"), while other links downloaded normally. When it does, choose a cookies
+file on the Downloads page.
+
+The first start asks for access to all files, which the library, the converter and the downloads use. Share a
+link from a browser to Media Suite to download it: this replaces the browser extension.
+
+The functions of the Windows version are there, with these differences:
+
+- Documents are converted by the LibreOffice engine inside the APK, and 3D models by a tool built
+  on Assimp instead of Blender.
+- Touch and hold an item for its menu, which also moves it up or down in the queue and in collections.
+- Downloads and conversions go on with the app in the background, with a notification.
+- Updates are downloaded and verified in the app, then Android asks before installing. An update must be signed with the
+  same key as the installed version.
+- The Claude connector (Settings) is off by default. When on, it answers on port 47810 of the local network to whoever has
+  the access key. The traffic is not encrypted, so use it only on a network you trust.
 
 ## License
 

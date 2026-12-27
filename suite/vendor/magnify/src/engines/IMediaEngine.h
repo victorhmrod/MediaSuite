@@ -17,6 +17,7 @@ struct MediaProbeResult {
     QString audioCodec;
     int width = 0;
     int height = 0;
+    bool rotated = false;  // Shown a quarter turn away from width x height, as phones record upright videos.
     double frameRate = 0.0;
     double durationSeconds = 0.0;
     qint64 bitrateBps = 0;

@@ -22,7 +22,7 @@ class UpdateTests : public QObject {
 private slots:
     void publicAndPrivateDiscoveryWithVerifiedDownload()
     {
-        QSettings().setValue(QStringLiteral("updates/checkAtStartup"), false);
+        QSettings(QStringLiteral("MediaSuite"), QCoreApplication::applicationName()).setValue(QStringLiteral("updates/checkAtStartup"), false);
         QTcpServer server;
         QVERIFY(server.listen(QHostAddress::LocalHost));
         const QString base = QStringLiteral("http://127.0.0.1:%1").arg(server.serverPort());
@@ -173,13 +173,13 @@ private slots:
         QTRY_VERIFY(check->isEnabled());
         QVERIFY(status->text().contains(QStringLiteral("HTTP 401")));
         unauthorized = false;
-        QSettings().setValue(QStringLiteral("updates/checkAtStartup"), true);
+        QSettings(QStringLiteral("MediaSuite"), QCoreApplication::applicationName()).setValue(QStringLiteral("updates/checkAtStartup"), true);
         {
             UpdatePanel automatic(nullptr, api, target);
             QSignalSpy startup(&automatic, &UpdatePanel::updateAvailable);
             QTRY_COMPARE_WITH_TIMEOUT(startup.count(), 1, 7000);
         }
-        QSettings().setValue(QStringLiteral("updates/checkAtStartup"), false);
+        QSettings(QStringLiteral("MediaSuite"), QCoreApplication::applicationName()).setValue(QStringLiteral("updates/checkAtStartup"), false);
         token->clear();
         save->click();
         const int authenticatedBefore = authenticated;

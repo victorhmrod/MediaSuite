@@ -76,6 +76,8 @@ public:
     ~DownloadsView() override;
     bool hasActiveDownloads() const;
     void cancelAll();
+    // Fills in a link shared from another app and looks it up.
+    void lookUp(const QString& url);
     // Starts a download sent from the browser extension, using the saved folder, cookies and library settings.
     void enqueueBrowserDownload(const QUrl& url, const QString& title, const QString& format);
     // For the Claude connector (MCP): starts a download like the browser extension does and returns its id,

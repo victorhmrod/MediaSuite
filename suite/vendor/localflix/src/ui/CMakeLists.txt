@@ -42,5 +42,8 @@ add_library(localflix_ui STATIC
 )
 
 target_include_directories(localflix_ui PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
-target_link_libraries(localflix_ui PUBLIC localflix_mpv Qt6::Widgets Qt6::Svg dwmapi)
+target_link_libraries(localflix_ui PUBLIC localflix_mpv Qt6::Widgets Qt6::Svg)
+if(WIN32)
+    target_link_libraries(localflix_ui PUBLIC dwmapi)
+endif()
 localflix_set_warnings(localflix_ui)

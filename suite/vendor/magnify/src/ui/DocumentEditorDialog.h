@@ -37,8 +37,11 @@ private:
     // m_sources. Returns false (and shows an error) if it isn't a readable
     // PDF via PdfEngine::pageCount.
     bool appendSourcePages(const QString &path);
+    // Fills in the page pictures of one source while the dialog is already usable.
+    void renderThumbnails(const QString &path, int sourceIndex);
     void insertPdf();
     void deleteSelectedPages();
+    void moveSelectedPages();
     void rotateSelectedPages(int deltaDegrees);
     void exportEdit();
 

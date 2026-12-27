@@ -14,6 +14,9 @@
 #include <QMenu>
 #include <QMessageBox>
 #include <QProcess>
+#ifdef Q_OS_ANDROID
+#include "AndroidSupport.h"
+#endif
 #include <QPushButton>
 #include <QStandardPaths>
 #include <QUrl>
@@ -34,7 +37,11 @@ QString LibraryActions::startDirectory() const
     const QString configured = m_app.settings().defaultImportDir();
     if (!configured.isEmpty() && QFileInfo(configured).isDir()) return configured;
     if (!m_lastDir.isEmpty() && QFileInfo(m_lastDir).isDir()) return m_lastDir;
+#ifdef Q_OS_ANDROID
+    return androidsupport::storageRoot();
+#else
     return QStandardPaths::writableLocation(QStandardPaths::MoviesLocation);
+#endif
 }
 
 QString LibraryActions::videoFilter() const
@@ -338,10 +345,14 @@ void LibraryActions::revealInExplorer(const QString& path)
 {
     const QFileInfo fi(path);
     if (fi.exists()) {
+#ifdef Q_OS_ANDROID
+        androidsupport::shareFile(fi.absoluteFilePath());
+#else
         QProcess p;
         p.setProgram(QStringLiteral("explorer.exe"));
         p.setNativeArguments(QStringLiteral("/select,\"%1\"").arg(QDir::toNativeSeparators(fi.absoluteFilePath())));
         p.startDetached();
+#endif
     } else if (fi.absoluteDir().exists()) {
         QDesktopServices::openUrl(QUrl::fromLocalFile(fi.absolutePath()));
     } else {
@@ -439,7 +450,16 @@ void LibraryActions::showCardMenu(CardKind kind, Id id, const QPoint& globalPos)
         else
             menu.addAction(QStringLiteral("Mark as watched"), this, [this, id] { setMovieWatched(id, true); });
         menu.addAction(Theme::icon(Icon::Replay, Colors::text, 18), QStringLiteral("Reset progress"), this, [this, id] { resetMovieProgress(id); });
-        menu.addAction(QStringLiteral("Show file in Explorer"), this, [this, path = movie->file.path] { revealInExplorer(path); });
+#ifdef Q_OS_ANDROID
+        const QString reveal = QStringLiteral("Share file");
+#else
+#ifdef Q_OS_ANDROID
+        const QString reveal = QStringLiteral("Share file");
+#else
+        const QString reveal = QStringLiteral("Show file in Explorer");
+#endif
+#endif
+        menu.addAction(reveal, this, [this, path = movie->file.path] { revealInExplorer(path); });
         menu.addSeparator();
         menu.addAction(Theme::icon(Icon::Delete, Colors::danger, 18), QStringLiteral("Remove from library…"), this, [this, id] { deleteMovie(id); });
     }

@@ -27,7 +27,11 @@ Model3DEditorDialog::Model3DEditorDialog(const QString &filePath, JobManager *jo
     auto *layout = new QVBoxLayout(this);
     layout->addWidget(new QLabel(QStringLiteral("Editing: %1").arg(QFileInfo(filePath).fileName()), this));
     layout->addWidget(new QLabel(
+#ifdef Q_OS_ANDROID
+        QStringLiteral("No live 3D preview — transforms are applied for real on export."), this));
+#else
         QStringLiteral("No live 3D preview — transforms are applied for real by Blender on export."), this));
+#endif
 
     auto *form = new QFormLayout();
 

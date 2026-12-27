@@ -1,4 +1,8 @@
 #include "MainWindow.h"
+
+#ifdef Q_OS_ANDROID
+#include "AndroidSupport.h"
+#endif
 #include "DownloadsView.h"
 #include "ui/MainWindow.h"
 #include "core/JobManager.h"
@@ -58,11 +62,15 @@ MainWindow::MainWindow(ApplicationController& app, MpvBackend* backend, QWidget*
     : QMainWindow(parent), m_app(app), m_backend(backend)
 {
     setWindowTitle(QStringLiteral("Media Suite"));
+#ifndef Q_OS_ANDROID
     setMinimumSize(980, 640);
+#endif
     buildUi();
 
+#ifndef Q_OS_ANDROID
     const QByteArray geometry = m_app.settings().windowGeometry();
     if (geometry.isEmpty() || !restoreGeometry(geometry)) resize(1360, 840);
+#endif
 
     connect(&m_app.library(), &LibraryManager::errorOccurred, this, [this](const QString& message) { m_toast->showMessage(message, Toast::Kind::Error, 7000); });
     connect(&m_app.playback(), &PlaybackController::resumeDecisionNeeded, this, &MainWindow::onResumeDecisionNeeded);
@@ -185,14 +193,14 @@ void MainWindow::buildUi()
         m_toast->showMessage(QStringLiteral("Media Suite %1 is available. Open Settings to download the update.").arg(version), Toast::Kind::Info, 10000);
     });
     connect(m_settings, &SettingsView::installUpdateRequested, this, [this](const QString& installer) {
-        using magnify::core::JobStatus;
-        bool busy = m_downloads->hasActiveDownloads();
-        for (const auto* job : m_tools->jobManager().jobs())
-            if (job->status() == JobStatus::Queued || job->status() == JobStatus::Preparing || job->status() == JobStatus::Running || job->status() == JobStatus::Paused) busy = true;
-        if (busy) {
+        if (hasActiveJobs()) {
             QMessageBox::information(this, QStringLiteral("Application update"), QStringLiteral("Finish or cancel active download and conversion jobs before installing the update."));
             return;
         }
+#ifdef Q_OS_ANDROID
+        if (!androidsupport::installPackage(installer))
+            QMessageBox::critical(this, QStringLiteral("Application update"), QStringLiteral("Android's installer could not be opened."));
+#else
         if (QMessageBox::question(this, QStringLiteral("Application update"), QStringLiteral("Close Media Suite and launch the verified update installer?")) != QMessageBox::Yes) return;
         const QString directory = QCoreApplication::applicationDirPath();
         const QString key = QStringLiteral("Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\{BF48B7AD-D1F1-45ED-AB6A-8DF807F66CAB}_is1");
@@ -209,6 +217,7 @@ void MainWindow::buildUi()
         if (!close()) return;
         if (!QProcess::startDetached(installer, arguments))
             QMessageBox::critical(nullptr, QStringLiteral("Application update"), QStringLiteral("Could not launch the installer. You can restart Media Suite and try again."));
+#endif
     });
     m_tools->setWindowFlags(Qt::Widget);
     m_stack->addWidget(m_downloads);
@@ -228,8 +237,39 @@ void MainWindow::buildUi()
         m_actions->importMovies({path});
     });
 
+#ifdef Q_OS_ANDROID
+    // A phone has no room for the sidebar: it slides over the page from a menu button.
+    m_topBar = new QFrame(central);
+    m_topBar->setObjectName(QStringLiteral("Sidebar"));
+    auto* bar = new QHBoxLayout(m_topBar);
+    bar->setContentsMargins(8, 6, 16, 6);
+    auto* menu = new QToolButton(m_topBar);
+    menu->setObjectName(QStringLiteral("openMenu"));
+    menu->setIcon(Theme::icon(Icon::Menu));
+    menu->setIconSize(QSize(24, 24));
+    menu->setAccessibleName(QStringLiteral("Menu"));
+    menu->setFixedSize(52, 48);
+    bar->addWidget(menu);
+    auto* barTitle = new QLabel(QStringLiteral("Media Suite"), m_topBar);
+    barTitle->setObjectName(QStringLiteral("Brand"));
+    bar->addWidget(barTitle, 1);
+    auto* column = new QVBoxLayout;
+    column->setSpacing(0);
+    column->addWidget(m_topBar);
+    column->addWidget(m_stack, 1);
+    root->addLayout(column, 1);
+    m_shade = new QWidget(central);
+    m_shade->setStyleSheet(QStringLiteral("background: rgba(0, 0, 0, 150);"));
+    m_shade->setAttribute(Qt::WA_StyledBackground);
+    m_shade->installEventFilter(this);
+    m_shade->hide();
+    m_sidebar->hide();
+    connect(menu, &QToolButton::clicked, this, [this] { setDrawerOpen(true); });
+    connect(m_navGroup, &QButtonGroup::buttonClicked, this, [this] { setDrawerOpen(false); });
+#else
     root->addWidget(m_sidebar);
     root->addWidget(m_stack, 1);
+#endif
     setCentralWidget(central);
 
     // ---- navigation & playback wiring
@@ -258,6 +298,11 @@ void MainWindow::buildUi()
         else
             setFullscreen(!isFullScreen());
     });
+#ifdef Q_OS_ANDROID
+    connect(&m_app.playback(), &PlaybackController::stateChanged, this, [this](PlaybackState state) {
+        if (m_pip) androidsupport::updatePictureInPicture(m_backend->videoAspect() > 0.0 ? m_backend->videoAspect() : 16.0 / 9.0, state == PlaybackState::Playing);
+    });
+#endif
     connect(m_player, &PlayerView::pictureInPictureToggleRequested, this, [this] { setPictureInPicture(!m_pip); });
     connect(m_player, &PlayerView::locateFileRequested, m_actions, &LibraryActions::locateMissing);
     connect(m_player, &PlayerView::titleChanged, this, [this](const QString& t) {
@@ -353,6 +398,10 @@ void MainWindow::enterPlayer()
 {
     if (m_stack->currentWidget() == m_player) return;
     m_returnWidget = m_stack->currentWidget();
+#ifdef Q_OS_ANDROID
+    setDrawerOpen(false);
+    m_topBar->hide();
+#endif
     m_sidebar->hide();
     m_toast->setAnchoredToTop(true);
     m_stack->setCurrentWidget(m_player);
@@ -369,7 +418,11 @@ void MainWindow::leavePlayer()
     if (m_stack->currentWidget() != m_player) return;
     if (m_pip) setPictureInPicture(false);     // the library is not shown in the small window
     if (isFullScreen()) setFullscreen(false);  // library screens are not meant for fullscreen
+#ifdef Q_OS_ANDROID
+    m_topBar->show();
+#else
     m_sidebar->show();
+#endif
     m_toast->setAnchoredToTop(false);
     setWindowTitle(QStringLiteral("Media Suite"));
     QWidget* target = m_returnWidget ? m_returnWidget : static_cast<QWidget*>(m_home);
@@ -413,6 +466,39 @@ void MainWindow::setAlwaysOnTop(bool on)
     if (QWindow* w = windowHandle()) w->setFlag(Qt::WindowStaysOnTopHint, on);
 }
 
+bool MainWindow::hasActiveJobs() const
+{
+    using magnify::core::JobStatus;
+    if (m_downloads->hasActiveDownloads()) return true;
+    for (const auto* job : m_tools->jobManager().jobs())
+        if (job->status() == JobStatus::Queued || job->status() == JobStatus::Preparing || job->status() == JobStatus::Running || job->status() == JobStatus::Paused) return true;
+    return false;
+}
+
+#ifdef Q_OS_ANDROID
+// Unlike hasActiveJobs(), without what waits for "Start queue": that must not keep the phone awake.
+bool MainWindow::hasRunningJobs() const
+{
+    using magnify::core::JobStatus;
+    if (m_downloads->hasActiveDownloads()) return true;
+    for (const auto* job : m_tools->jobManager().jobs())
+        if (job->status() == JobStatus::Preparing || job->status() == JobStatus::Running) return true;
+    return false;
+}
+
+// Android moves and resizes the window itself and leaves the mode only when the user asks for it.
+void MainWindow::setPictureInPicture(bool on)
+{
+    if (on && !m_pip && m_stack->currentWidget() == m_player)
+        androidsupport::showPictureInPicture(m_backend->videoAspect() > 0.0 ? m_backend->videoAspect() : 16.0 / 9.0, m_app.playback().state() == PlaybackState::Playing);
+}
+
+void MainWindow::pictureInPictureChanged(bool on)
+{
+    m_pip = on;
+    m_player->setPictureInPicture(on);
+}
+#else
 void MainWindow::setPictureInPicture(bool on)
 {
     if (on == m_pip) return;
@@ -462,6 +548,57 @@ void MainWindow::setPictureInPicture(bool on)
         m_pipFromFullscreen = false;
     }
 }
+#endif
+
+#ifdef Q_OS_ANDROID
+void MainWindow::setDrawerOpen(bool open)
+{
+    m_shade->setGeometry(centralWidget()->rect());
+    m_sidebar->setGeometry(0, 0, m_sidebar->width(), centralWidget()->height());
+    m_shade->setVisible(open);
+    m_sidebar->setVisible(open);
+    if (!open) return;
+    m_shade->raise();
+    m_sidebar->raise();
+}
+
+void MainWindow::resizeEvent(QResizeEvent* event)
+{
+    QMainWindow::resizeEvent(event);
+    if (m_shade->isVisible()) QTimer::singleShot(0, this, [this] { setDrawerOpen(m_shade->isVisible()); });
+}
+
+bool MainWindow::eventFilter(QObject* object, QEvent* event)
+{
+    if (object == m_shade && event->type() == QEvent::MouseButtonRelease) {
+        setDrawerOpen(false);
+        return true;
+    }
+    return QMainWindow::eventFilter(object, event);
+}
+
+bool MainWindow::goBack()
+{
+    if (m_shade->isVisible()) {
+        setDrawerOpen(false);
+        return true;
+    }
+    if (m_stack->currentWidget() == m_player) {
+        leavePlayer();
+        return true;
+    }
+    if (m_stack->currentWidget() == m_home) return false;
+    navigateTo(Page::Home);
+    return true;
+}
+
+void MainWindow::openSharedLink(const QString& url)
+{
+    if (m_stack->currentWidget() == m_player) leavePlayer();
+    m_downloadNav->click();
+    m_downloads->lookUp(url);
+}
+#endif
 
 void MainWindow::closeEvent(QCloseEvent* event)
 {

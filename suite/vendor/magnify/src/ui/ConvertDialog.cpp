@@ -8,6 +8,8 @@
 #include <QImageReader>
 #include <QLabel>
 #include <QProcess>
+
+#include "core/HostProcess.h"
 #include <QPushButton>
 #include <QTransform>
 #include <QUuid>
@@ -185,7 +187,7 @@ void ConvertDialog::loadOriginalPreview(const QString &filePath, FormatCategory 
         const QString tempPrefix =
             QDir::temp().filePath(QStringLiteral("magnify_preview_%1").arg(QUuid::createUuid().toString(QUuid::WithoutBraces)));
         QProcess proc;
-        proc.start(QStringLiteral("pdftoppm"), {QStringLiteral("-png"), QStringLiteral("-singlefile"),
+        magnify::core::HostProcess::start(&proc, QStringLiteral("pdftoppm"), {QStringLiteral("-png"), QStringLiteral("-singlefile"),
                                                  QStringLiteral("-r"), QStringLiteral("80"), QStringLiteral("-f"),
                                                  QStringLiteral("1"), QStringLiteral("-l"), QStringLiteral("1"),
                                                  filePath, tempPrefix});
@@ -393,8 +395,8 @@ void ConvertDialog::addRotateTool(QVBoxLayout *layout, const QString &filePath) 
 
     const QString sourceExt = QFileInfo(filePath).suffix().toLower();
 
-    auto *ccwButton = new QPushButton(QStringLiteral("⟲ Rotate CCW"), this);
-    auto *cwButton = new QPushButton(QStringLiteral("⟳ Rotate CW"), this);
+    auto *ccwButton = new QPushButton(QStringLiteral("Rotate left"), this);
+    auto *cwButton = new QPushButton(QStringLiteral("Rotate right"), this);
     ccwButton->setProperty("class", QStringLiteral("formatButton"));
     cwButton->setProperty("class", QStringLiteral("formatButton"));
     ccwButton->setCursor(Qt::PointingHandCursor);

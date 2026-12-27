@@ -6,6 +6,10 @@
 #include <QStandardPaths>
 #include <QString>
 #include <QStringList>
+#ifdef Q_OS_ANDROID
+#include <QCoreApplication>
+#include <QJniObject>
+#endif
 
 namespace magnify::core {
 
@@ -20,6 +24,20 @@ namespace magnify::core {
 class HostProcess {
 public:
     static void start(QProcess *process, const QString &program, const QStringList &args) {
+#ifdef Q_OS_ANDROID
+        // These are not programs on Android; suite/android_tools.py answers the same command lines.
+        if (program == QStringLiteral("soffice"))
+            QJniObject::callStaticMethod<void>("io/github/victorhmrod/mediasuite/OfficeService", "start", "(Landroid/content/Context;)V",
+                                               QNativeInterface::QAndroidApplication::context().object());
+        if (program == QStringLiteral("soffice") || program == QStringLiteral("pdftoppm")) {
+            process->start(QStandardPaths::findExecutable(QStringLiteral("python")), QStringList{qEnvironmentVariable("MEDIA_SUITE_TOOLS") + QStringLiteral("/android_tools.py"), program} + args);
+            return;
+        }
+        if (const QString bundled = QStandardPaths::findExecutable(program); !bundled.isEmpty()) {
+            process->start(bundled, args);
+            return;
+        }
+#endif
         if (isSandboxed()) {
             process->start(QStringLiteral("flatpak-spawn"), QStringList{QStringLiteral("--host"), program} + args);
         } else {

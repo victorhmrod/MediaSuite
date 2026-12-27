@@ -15,6 +15,25 @@ The Media Suite package includes FFmpeg/FFprobe when available at build time;
 worker bundles Python, yt-dlp and its default dependencies with PyInstaller.
 Node.js/Deno and the external document/archive/PDF/3D tools are not bundled.
 
+## Android package
+
+The APK bundles these components; `scripts/build-android.py` names the versions and addresses. 7-Zip, qpdf, libjpeg-turbo,
+Assimp and meshoptimizer are compiled from their sources, the others are the published builds.
+
+| Component | Use | Licence |
+|-----------|-----|---------|
+| Qt 6.7.3 for Android | UI toolkit | LGPL v3 |
+| [libmpv and its FFmpeg libraries](https://github.com/mpv-android/mpv-android), from the mpv-android build | playback | GPL v2 or later / GPL v3 |
+| FFmpeg, FFprobe, Python and QuickJS, from [youtubedl-android](https://github.com/yausername/youtubedl-android) | conversion and the download worker | GPL v3 (package), FFmpeg GPL, PSF License, MIT |
+| [yt-dlp](https://github.com/yt-dlp/yt-dlp) and yt-dlp-ejs | downloads | Unlicense |
+| [LibreOffice](https://www.libreoffice.org/) 26.2.7.3, from the LibreOffice Viewer on F-Droid | document conversion | MPL 2.0 |
+| [7-Zip](https://www.7-zip.org/) 26.06 | archives | LGPL v2.1 or later; the RAR code has the unRAR restriction: it may not be used to create a RAR compressor |
+| [qpdf](https://github.com/qpdf/qpdf) 12.4.4 | PDF tools | Apache License 2.0 |
+| [libjpeg-turbo](https://github.com/libjpeg-turbo/libjpeg-turbo) 3.2.2 | recompressing pictures in PDFs | IJG and BSD 3-Clause |
+| [Assimp](https://github.com/assimp/assimp) 6.0.6 | 3D models | BSD 3-Clause |
+| [meshoptimizer](https://github.com/zeux/meshoptimizer) 1.3 | reducing the polygons of 3D models | MIT |
+| [OpenSSL 3](https://github.com/KDAB/android_openssl), KDAB build | HTTPS in Qt | Apache License 2.0 |
+
 ## Original YT Downloader
 
 YT Downloader itself is licensed under the **GNU Affero General Public License v3.0** (see `LICENSE`).

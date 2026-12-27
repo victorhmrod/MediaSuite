@@ -17,8 +17,30 @@
 #include <QTimer>
 #include <QVBoxLayout>
 #include <QVersionNumber>
+#ifdef Q_OS_WIN
 #include <windows.h>
 #include <wincred.h>
+#endif
+
+namespace {
+
+#ifdef Q_OS_ANDROID
+const QString kSystem = QStringLiteral("Android");
+#else
+const QString kSystem = QStringLiteral("Windows");
+#endif
+
+// What a release publishes for this system.
+QString packageName(const QString& version)
+{
+#ifdef Q_OS_ANDROID
+    return QStringLiteral("MediaSuite-%1-android-arm64.apk").arg(version);
+#else
+    return QStringLiteral("MediaSuite-%1-setup.exe").arg(version);
+#endif
+}
+
+}  // namespace
 
 UpdatePanel::UpdatePanel(QWidget* parent, QUrl releaseApi, QString credentialTarget)
     : QGroupBox(QStringLiteral("Application updates"), parent), m_apiUrl(std::move(releaseApi)), m_credentialTarget(std::move(credentialTarget))
@@ -39,6 +61,12 @@ UpdatePanel::UpdatePanel(QWidget* parent, QUrl releaseApi, QString credentialTar
     credentials->addWidget(m_token, 1);
     credentials->addWidget(m_save);
     layout->addLayout(credentials);
+#ifndef Q_OS_WIN
+    // Only Windows Credential Manager stores tokens; public releases need none.
+    description->setText(QStringLiteral("Updates are checked from the public MediaSuite releases on GitHub. Android asks before it installs one."));
+    m_token->hide();
+    m_save->hide();
+#endif
     m_automatic = new QCheckBox(QStringLiteral("Check for updates when Media Suite starts"), this);
     m_automatic->setChecked(m_settings.value(QStringLiteral("updates/checkAtStartup"), true).toBool());
     layout->addWidget(m_automatic);
@@ -91,15 +119,20 @@ UpdatePanel::~UpdatePanel()
 
 QByteArray UpdatePanel::token() const
 {
+#ifdef Q_OS_WIN
     PCREDENTIALW credential = nullptr;
     if (!CredReadW(reinterpret_cast<LPCWSTR>(m_credentialTarget.utf16()), CRED_TYPE_GENERIC, 0, &credential)) return {};
     const QByteArray value(reinterpret_cast<const char*>(credential->CredentialBlob), int(credential->CredentialBlobSize));
     CredFree(credential);
     return value;
+#else
+    return {};
+#endif
 }
 
 void UpdatePanel::OnSaveTokenCallback()
 {
+#ifdef Q_OS_WIN
     const QByteArray value = m_token->text().trimmed().toUtf8();
     if (value.isEmpty()) {
         if (!CredDeleteW(reinterpret_cast<LPCWSTR>(m_credentialTarget.utf16()), CRED_TYPE_GENERIC, 0) && GetLastError() != ERROR_NOT_FOUND) {
@@ -125,6 +158,7 @@ void UpdatePanel::OnSaveTokenCallback()
     m_installerUrl.clear();
     m_download->hide();
     m_install->hide();
+#endif
 }
 
 void UpdatePanel::setBusy(bool busy)
@@ -170,7 +204,7 @@ void UpdatePanel::OnCheckCallback()
         }
         for (const auto& item : release.value(QStringLiteral("assets")).toArray()) {
             const auto asset = item.toObject();
-            if (asset.value(QStringLiteral("name")).toString() != QStringLiteral("MediaSuite-%1-setup.exe").arg(version) || asset.value(QStringLiteral("state")).toString() != QStringLiteral("uploaded")) continue;
+            if (asset.value(QStringLiteral("name")).toString() != packageName(version) || asset.value(QStringLiteral("state")).toString() != QStringLiteral("uploaded")) continue;
             const QString digest = asset.value(QStringLiteral("digest")).toString();
             const QUrl url(asset.value(QStringLiteral("url")).toString());
             if (!QRegularExpression(QStringLiteral("^sha256:[0-9a-fA-F]{64}$")).match(digest).hasMatch() || url.scheme() != m_apiUrl.scheme() || url.host() != m_apiUrl.host() || url.port() != m_apiUrl.port() || !url.path().startsWith(m_apiUrl.path().section(QStringLiteral("/releases"), 0, 0) + QStringLiteral("/releases/assets/"))) continue;
@@ -184,7 +218,7 @@ void UpdatePanel::OnCheckCallback()
             emit updateAvailable(version);
             return;
         }
-        m_status->setText(QStringLiteral("A newer release exists, but it has no verified Windows installer."));
+        m_status->setText(QStringLiteral("A newer release exists, but it has no verified %1 installer.").arg(kSystem));
     });
 }
 
@@ -196,7 +230,7 @@ void UpdatePanel::OnDownloadCallback()
         m_status->setText(QStringLiteral("Could not create the update download folder."));
         return;
     }
-    m_readyInstaller = folder + QStringLiteral("/MediaSuite-%1-setup.exe").arg(m_version);
+    m_readyInstaller = folder + QLatin1Char('/') + packageName(m_version);
     m_output = std::make_unique<QSaveFile>(m_readyInstaller);
     if (!m_output->open(QIODevice::WriteOnly)) {
         m_status->setText(QStringLiteral("Could not open the update download file."));

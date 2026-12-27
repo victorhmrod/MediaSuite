@@ -29,7 +29,11 @@ using magnify::core::JobManager;
 namespace magnify::ui {
 
 namespace {
+#ifdef Q_OS_ANDROID
+constexpr int kMaxPreviewDim = 320; // Fits a phone: the finger selects the crop here, so it cannot scroll the picture.
+#else
 constexpr int kMaxPreviewDim = 480;
+#endif
 
 // Approximate, fast, per-pixel color adjustment for the live preview only —
 // not meant to match ffmpeg's eq filter math exactly, just to look right.

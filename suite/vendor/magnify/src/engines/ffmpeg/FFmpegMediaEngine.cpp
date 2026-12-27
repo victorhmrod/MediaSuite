@@ -41,6 +41,9 @@ void applyVideoEncoder(FFmpegCommandBuilder &builder, const magnify::core::JobPa
     if (params.contains(QStringLiteral("width")) && params.contains(QStringLiteral("height"))) {
         builder.setResolution(params.value(QStringLiteral("width")).toInt(),
                                params.value(QStringLiteral("height")).toInt());
+    } else {
+        // H.264 needs an even width and height; 853x480 is a common odd one.
+        builder.addVideoFilter(QStringLiteral("scale=trunc(iw/2)*2:trunc(ih/2)*2"));
     }
 }
 } // namespace
@@ -280,6 +283,8 @@ QString defaultFontFile() {
     return QStringLiteral("C:/Windows/Fonts/arial.ttf");
 #elif defined(Q_OS_MACOS)
     return QStringLiteral("/System/Library/Fonts/Helvetica.ttc");
+#elif defined(Q_OS_ANDROID)
+    return QStringLiteral("/system/fonts/Roboto-Regular.ttf");
 #else
     const QStringList candidates{
         QStringLiteral("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"),
@@ -316,7 +321,7 @@ void drawtextPositionExpr(const QString &position, QString *xExpr, QString *yExp
 }
 } // namespace
 
-QStringList FFmpegMediaEngine::buildVideoEditArgs(ConversionJob *job) {
+QStringList FFmpegMediaEngine::buildVideoEditArgs(ConversionJob *job, const QList<MediaProbeResult> &probes) {
     QStringList clips;
     clips << job->inputPath();
     clips << job->extraInputPaths();
@@ -327,6 +332,17 @@ QStringList FFmpegMediaEngine::buildVideoEditArgs(ConversionJob *job) {
     QStringList args{QStringLiteral("-y"), QStringLiteral("-hide_banner")};
     for (const QString &clip : clips) {
         args << QStringLiteral("-i") << clip;
+    }
+
+    // Joining needs one picture size and frame rate, which are the first clip's; the encoder needs even sizes.
+    QString fit = QStringLiteral("scale=trunc(iw/2)*2:trunc(ih/2)*2,format=yuv420p");
+    if (clips.size() > 1 && probes.first().width > 1 && probes.first().height > 1) {
+        const auto &first = probes.first();
+        const int width = (first.rotated ? first.height : first.width) / 2 * 2;
+        const int height = (first.rotated ? first.width : first.height) / 2 * 2;
+        const double rate = first.frameRate >= 1.0 && first.frameRate <= 120.0 ? first.frameRate : 30.0;
+        fit = QStringLiteral("scale=%1:%2:force_original_aspect_ratio=decrease,pad=%1:%2:(ow-iw)/2:(oh-ih)/2,setsar=1,fps=%3,format=yuv420p")
+                  .arg(width).arg(height).arg(rate, 0, 'f', 3);
     }
 
     QStringList filterParts;
@@ -341,13 +357,19 @@ QStringList FFmpegMediaEngine::buildVideoEditArgs(ConversionJob *job) {
         if (hasEnd) {
             vTrim += QStringLiteral(":end=%1").arg(end, 0, 'f', 3);
         }
-        filterParts << QStringLiteral("[%1:v]%2,setpts=PTS-STARTPTS[v%1]").arg(i).arg(vTrim);
+        filterParts << QStringLiteral("[%1:v]%2,setpts=PTS-STARTPTS,%3[v%1]").arg(i).arg(vTrim, fit);
 
         QString aTrim = QStringLiteral("atrim=start=%1").arg(start, 0, 'f', 3);
         if (hasEnd) {
             aTrim += QStringLiteral(":end=%1").arg(end, 0, 'f', 3);
         }
-        filterParts << QStringLiteral("[%1:a]%2,asetpts=PTS-STARTPTS[a%1]").arg(i).arg(aTrim);
+        if (probes.at(i).audioCodec.isEmpty()) {
+            // A clip without sound gets silence of its own length.
+            const double length = (hasEnd ? qMin(end, probes.at(i).durationSeconds) : probes.at(i).durationSeconds) - start;
+            filterParts << QStringLiteral("anullsrc=r=48000:cl=stereo,atrim=duration=%2[a%1]").arg(i).arg(qMax(0.001, length), 0, 'f', 3);
+        } else {
+            filterParts << QStringLiteral("[%1:a]%2,asetpts=PTS-STARTPTS[a%1]").arg(i).arg(aTrim);
+        }
 
         vLabels << QStringLiteral("[v%1]").arg(i);
         aLabels << QStringLiteral("[a%1]").arg(i);
@@ -606,6 +628,7 @@ void FFmpegMediaEngine::startConversion(ConversionJob *job) {
         // Multiple inputs, no single probeResult to drive progress% off of —
         // sum every clip's real duration instead (trim points aren't
         // subtracted; close enough for an ETA, not worth a second pass).
+        QList<MediaProbeResult> probes;
         QStringList clips{job->inputPath()};
         clips << job->extraInputPaths();
         for (const QString &clip : clips) {
@@ -618,8 +641,9 @@ void FFmpegMediaEngine::startConversion(ConversionJob *job) {
                 return;
             }
             totalDurationSeconds += clipProbe.durationSeconds;
+            probes << clipProbe;
         }
-        args = buildVideoEditArgs(job);
+        args = buildVideoEditArgs(job, probes);
     } else if (job->parameters().value(QStringLiteral("operation")).toString() == QStringLiteral("imageEdit")) {
         // Single frame in, single frame out — no meaningful progress% to
         // track (ffmpeg won't emit useful out_time for a still), but still

@@ -30,7 +30,7 @@ SettingsView::SettingsView(ApplicationController& app, const QString& engineInfo
     : QWidget(parent), m_app(app), m_engineInfo(engineInfo), m_toast(toast)
 {
     auto* content = new QWidget;
-    auto* root = new QVBoxLayout(content);
+    auto* root = m_groups = new QVBoxLayout(content);
     root->setContentsMargins(32, 28, 32, 32);
     root->setSpacing(18);
 
@@ -148,6 +148,9 @@ SettingsView::SettingsView(ApplicationController& app, const QString& engineInfo
     al->addWidget(m_about);
     al->addLayout(aboutRow);
     root->addWidget(about);
+#ifdef Q_OS_ANDROID
+    openData->hide();  // private to the application on Android
+#endif
     root->addStretch();
 
     auto* scroll = new QScrollArea(this);
@@ -205,6 +208,11 @@ SettingsView::SettingsView(ApplicationController& app, const QString& engineInfo
     connect(openData, &QPushButton::clicked, this, [this] { QDesktopServices::openUrl(QUrl::fromLocalFile(m_app.dataDir())); });
 
     load();
+}
+
+void SettingsView::addGroup(QWidget* group)
+{
+    m_groups->insertWidget(m_groups->indexOf(m_about->parentWidget()), group);
 }
 
 void SettingsView::showEvent(QShowEvent* e)

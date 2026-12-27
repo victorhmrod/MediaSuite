@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<paths>
+    <external-path name="storage" path="." />
+    <!-- SD cards and USB drives. -->
+    <root-path name="volumes" path="storage" />
+    <!-- Downloaded updates, for the installer. -->
+    <cache-path name="updates" path="updates" />
+</paths>

@@ -10,7 +10,9 @@ target_link_libraries(localflix_mpv PUBLIC localflix_core Qt6::Widgets Qt6::Open
 
 # libmpv-2.dll is loaded lazily so the application can explain a missing DLL
 # instead of the Windows loader failing before main().
-target_link_libraries(localflix_mpv INTERFACE delayimp)
-target_link_options(localflix_mpv INTERFACE "/DELAYLOAD:libmpv-2.dll")
+if(WIN32)
+    target_link_libraries(localflix_mpv INTERFACE delayimp)
+    target_link_options(localflix_mpv INTERFACE "/DELAYLOAD:libmpv-2.dll")
+endif()
 
 localflix_set_warnings(localflix_mpv)

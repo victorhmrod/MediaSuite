@@ -26,6 +26,9 @@
 #include <QUrl>
 #include <QSpinBox>
 #include <QStatusBar>
+#ifdef Q_OS_ANDROID
+#include "../../../../src/AndroidSupport.h"
+#endif
 #include <QTableWidget>
 #include <QVBoxLayout>
 #include <QVector>
@@ -152,6 +155,12 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
 
     loadSettings();
     updateStatusBar();
+#ifdef Q_OS_ANDROID
+    // Android ends apps in the background without closing their windows.
+    connect(qApp, &QGuiApplication::applicationStateChanged, this, [this](Qt::ApplicationState state) {
+        if (state != Qt::ApplicationActive) saveSettings();
+    });
+#endif
 }
 
 MainWindow::~MainWindow() = default;
@@ -182,7 +191,13 @@ void MainWindow::buildUi() {
     m_dropZoneButton->setFlat(true);
     m_dropZoneButton->setMinimumHeight(140);
     m_dropZoneButton->setCursor(Qt::PointingHandCursor);
-    m_dropZoneButton->setText(QStringLiteral("Drag files here or click to browse"));
+    m_dropZoneButton->setText(
+#ifdef Q_OS_ANDROID
+        QStringLiteral("Tap to choose files")
+#else
+        QStringLiteral("Drag files here or click to browse")
+#endif
+    );
     connect(m_dropZoneButton, &QPushButton::clicked, this, [this]() {
         const QStringList paths = QFileDialog::getOpenFileNames(
             this, QStringLiteral("Select files"), QString(), fileDialogFilterForCategory(m_activeCategory));
@@ -204,7 +219,12 @@ void MainWindow::buildUi() {
     filterSortRow->addWidget(new QLabel(QStringLiteral("Filter:"), content));
     m_filterCombo = new QComboBox(content);
     auto addFilterItem = [this](const QString &label, FormatCategory category) {
+#ifdef Q_OS_ANDROID
+        // Qt leaves a gap for the pictures, which it cannot draw there.
+        m_filterCombo->addItem(label.section(QStringLiteral("  "), -1), static_cast<int>(category));
+#else
         m_filterCombo->addItem(label, static_cast<int>(category));
+#endif
     };
     addFilterItem(QStringLiteral("All categories"), FormatCategory::Unknown);
     addFilterItem(QStringLiteral("🎬  Video"), FormatCategory::Video);
@@ -378,6 +398,7 @@ void MainWindow::onHardwareDetectionFinished() {
 void MainWindow::openWatchFoldersDialog() {
     WatchFoldersDialog dialog(m_watchFolderManager.get(), this);
     dialog.exec();
+    saveSettings();
 }
 
 void MainWindow::openPresetManagerDialog() {
@@ -425,6 +446,12 @@ void MainWindow::openDocumentEditorDialog(const QString &filePath) {
 }
 
 void MainWindow::onWatchedFileDetected(const QString &filePath, const WatchRule &rule) {
+    // Results are written to the watched folder too. Converting them again would never end.
+    for (const ConversionJob *job : m_jobManager->jobs()) {
+        if (QFileInfo(job->outputPath()) == QFileInfo(filePath)) {
+            return;
+        }
+    }
     statusBar()->showMessage(
         QStringLiteral("Watch folder: converting %1").arg(QFileInfo(filePath).fileName()), 4000);
     enqueueFile(filePath, rule.targetExt, rule.parameters);
@@ -842,6 +869,8 @@ magnify::core::ConversionJob* MainWindow::enqueueFile(const QString &inputPath, 
         engineName = QStringLiteral("Document Tools");
     } else if (isPdfJob) {
         engineName = QStringLiteral("PDF Tools");
+    } else if (FormatRegistry::instance().categoryOf(sourceExt) == FormatCategory::Model3D) {
+        engineName = QStringLiteral("3D Model Tools");
     }
 
     // The Hardware combo picks a default; a preset's own parameters (if any)
@@ -901,9 +930,15 @@ void MainWindow::refreshRow(ConversionJob *job) {
                 statusItem->setText(QStringLiteral("Completed, %1 MB").arg(result.size() / 1e6, 0, 'f', 1));
             }
             if (job->status() == JobStatus::Failed && !job->errorMessage().isEmpty() && !job->parameters().value(QStringLiteral("downloadConversion")).toBool()) {
-                QMessageBox::warning(this, QStringLiteral("Conversion failed"),
-                                      QStringLiteral("%1\n\nDetails:\n%2")
-                                          .arg(QFileInfo(job->inputPath()).fileName(), job->errorMessage()));
+                // Without waiting for an answer: the rest of the queue goes on meanwhile.
+                auto *box = new QMessageBox(QMessageBox::Warning, QStringLiteral("Conversion failed"),
+                                            QStringLiteral("%1\n\nDetails:\n%2")
+                                                .arg(QFileInfo(job->inputPath()).fileName(),
+                                                     // The reason comes last; the whole log would not fit on the screen.
+                                                     job->errorMessage().trimmed().split(QLatin1Char('\n')).mid(-8).join(QLatin1Char('\n')).right(700)),
+                                            QMessageBox::Ok, this);
+                box->setAttribute(Qt::WA_DeleteOnClose);
+                box->open();
             }
             return;
         }
@@ -911,7 +946,7 @@ void MainWindow::refreshRow(ConversionJob *job) {
 }
 
 void MainWindow::loadSettings() {
-    QSettings settings;
+    QSettings settings(QStringLiteral("MediaSuite"), QCoreApplication::applicationName());
 
     if (isWindow()) restoreGeometry(settings.value(QStringLiteral("window/geometry")).toByteArray());
 
@@ -944,7 +979,7 @@ void MainWindow::loadSettings() {
 }
 
 void MainWindow::saveSettings() {
-    QSettings settings;
+    QSettings settings(QStringLiteral("MediaSuite"), QCoreApplication::applicationName());
 
     if (isWindow()) settings.setValue(QStringLiteral("window/geometry"), saveGeometry());
     settings.setValue(QStringLiteral("queue/concurrency"), m_concurrencySpin->value());
@@ -985,6 +1020,28 @@ void MainWindow::onQueueRowsMoved() {
     m_jobManager->setJobOrder(order);
 }
 
+void MainWindow::moveQueueRow(const QUuid &jobId, int step) {
+    int row = 0;
+    while (row < m_queueTable->rowCount() && m_queueTable->item(row, ColumnFile)->data(RoleJobId).toUuid() != jobId) {
+        ++row;
+    }
+    int target = row + step;
+    while (target >= 0 && target < m_queueTable->rowCount() && m_queueTable->isRowHidden(target)) {
+        target += step; // rows left out by the filter
+    }
+    if (row >= m_queueTable->rowCount() || target < 0 || target >= m_queueTable->rowCount()) {
+        return;
+    }
+    for (int column = 0; column < m_queueTable->columnCount(); ++column) {
+        QTableWidgetItem *moved = m_queueTable->takeItem(row, column);
+        QTableWidgetItem *other = m_queueTable->takeItem(target, column);
+        m_queueTable->setItem(target, column, moved);
+        m_queueTable->setItem(row, column, other);
+    }
+    m_queueTable->selectRow(target);
+    onQueueRowsMoved();
+}
+
 void MainWindow::showQueueContextMenu(const QPoint &pos) {
     QTableWidgetItem *item = m_queueTable->itemAt(pos);
     if (!item) {
@@ -1021,12 +1078,20 @@ void MainWindow::showQueueContextMenu(const QPoint &pos) {
             data->setUrls({QUrl::fromLocalFile(path)}); // paste it straight into a chat
             QGuiApplication::clipboard()->setMimeData(data);
         });
+#ifdef Q_OS_ANDROID
+        menu.addAction(QStringLiteral("Open file"), this, [path] { androidsupport::openFile(path); });
+        menu.addAction(QStringLiteral("Share file"), this, [path] { androidsupport::shareFile(path); });
+#else
         menu.addAction(QStringLiteral("Open file"), this, [path] { QDesktopServices::openUrl(QUrl::fromLocalFile(path)); });
+#endif
         if (FormatRegistry::instance().categoryOf(QFileInfo(path).suffix()) == FormatCategory::Video)
             menu.addAction(QStringLiteral("Add to library"), this, [this, path] { emit importRequested(path); });
     }
     menu.addAction(QStringLiteral("Media Info..."), this, [this, jobId]() { showMediaInfo(jobId); });
     menu.addSeparator();
+    // The same as dragging the row, which a finger cannot do.
+    menu.addAction(QStringLiteral("Move up"), this, [this, jobId]() { moveQueueRow(jobId, -1); });
+    menu.addAction(QStringLiteral("Move down"), this, [this, jobId]() { moveQueueRow(jobId, 1); });
     menu.addAction(QStringLiteral("Remove from queue"), this, [this, jobId]() { m_jobManager->removeJob(jobId); });
 
     menu.exec(m_queueTable->viewport()->mapToGlobal(pos));

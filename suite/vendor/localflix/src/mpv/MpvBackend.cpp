@@ -148,6 +148,13 @@ MpvBackend::MpvBackend(const Options& options, QObject* parent) : IPlaybackBacke
     if (options.video) {
         setOptionString("vo", QStringLiteral("libmpv"));
         setOptionString("hwdec", options.hwdec);
+#ifdef Q_OS_ANDROID
+        // A paused picture is copied from a cache; OpenGL ES refuses that copy when the formats differ from the screen's.
+        setOptionString("fbo-format", QStringLiteral("rgba8"));
+        // On an upright phone the window is far taller than the picture: size and place subtitles by the picture.
+        setOptionString("sub-scale-with-window", QStringLiteral("no"));
+        setOptionString("sub-use-margins", QStringLiteral("no"));
+#endif
         // MpvWidget renders with BLOCK_FOR_TARGET_TIME=0 (never stall the GUI thread), so libmpv
         // must not schedule frames ahead of the display either, or A/V sync drifts.
         setOptionString("video-timing-offset", QStringLiteral("0"));

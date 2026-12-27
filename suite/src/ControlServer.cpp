@@ -179,6 +179,7 @@ QJsonObject Server::convertFile(const QJsonObject& arguments)
         throw ToolError{QStringLiteral("The output folder %1 cannot be used.").arg(outputDirectory)};
     auto* job = converter->enqueueFile(input.absoluteFilePath(), format, {}, outputDirectory);
     if (!job) throw ToolError{QStringLiteral("The conversion could not be queued.")};
+    converter->jobManager().startQueue();
     return jobSnapshot(*job);
 }
 

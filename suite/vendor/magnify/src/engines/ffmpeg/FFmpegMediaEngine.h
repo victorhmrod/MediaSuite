@@ -40,7 +40,8 @@ public:
     // flag-based shape buildArgsForJob() produces — different enough to
     // warrant its own builder rather than bending FFmpegCommandBuilder
     // around a case it wasn't designed for. Also independently testable.
-    static QStringList buildVideoEditArgs(magnify::core::ConversionJob *job);
+    // probes describes each clip, in the same order.
+    static QStringList buildVideoEditArgs(magnify::core::ConversionJob *job, const QList<MediaProbeResult> &probes);
 
     // Builds the ffmpeg argument list for job->parameters()["operation"] ==
     // "imageEdit": a single linear -vf chain (crop, then resize, then

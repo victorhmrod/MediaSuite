@@ -36,7 +36,7 @@ if __name__ == "__main__":
             raise ValueError("Use a valid link starting with https:// or http://.")
         cancelled = threading.Event()
         options = {"quiet": True, "no_warnings": True, "noprogress": True,
-                   "js_runtimes": {"deno": {}, "node": {}}, "windowsfilenames": True}
+                   "js_runtimes": {"deno": {}, "node": {}, "quickjs": {"path": shutil.which("qjs")}}, "windowsfilenames": True}
         if request.get("cookies"):
             if not Path(request["cookies"]).is_file():
                 raise ValueError("The cookies file was not found.")
