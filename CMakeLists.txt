@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.24)
-project(MediaSuite VERSION 1.9.0 LANGUAGES CXX)
+project(MediaSuite VERSION 1.10.0 LANGUAGES CXX)
 if(NOT ANDROID)
     enable_language(RC)
 endif()
@@ -56,7 +56,8 @@ if(ANDROID)
     target_sources(localflix_ui PRIVATE suite/src/AndroidSupport.cpp suite/src/AndroidSupport.h
         suite/src/NetworkConnector.cpp suite/src/NetworkConnector.h)
 else()
-target_sources(localflix_ui PRIVATE suite/src/BrowserLink.cpp suite/src/BrowserLink.h)
+target_sources(localflix_ui PRIVATE suite/src/BrowserLink.cpp suite/src/BrowserLink.h
+    suite/src/BackgroundMode.cpp suite/src/BackgroundMode.h)
 target_link_libraries(localflix_ui PUBLIC Advapi32)
 endif()
 target_compile_definitions(localflix_ui PRIVATE MEDIA_SUITE_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")

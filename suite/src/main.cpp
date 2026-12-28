@@ -4,7 +4,9 @@
 #include "NetworkConnector.h"
 #include "SettingsView.h"
 #else
+#include "BackgroundMode.h"
 #include "BrowserLink.h"
+#include "SettingsView.h"
 #endif
 #include "ControlServer.h"
 #include "MainWindow.h"
@@ -95,10 +97,14 @@ int main(int argc, char* argv[])
     // A link from the browser extension goes to the Media Suite already open instead of a second window.
     const QString browserLink = browserlink::linkFromArguments(app.arguments());
     const bool primary = browserlink::claimPrimaryInstance();
-    if (!browserLink.isEmpty() && !primary) {
+    const bool background = app.arguments().contains(QStringLiteral("--background"));
+    if (background && !primary) return 0;
+    // Opening Media Suite again shows the one that is running, which may have no window on the screen.
+    const QString request = browserLink.isEmpty() && app.arguments().size() == 1 ? browserlink::kShowWindow : browserLink;
+    if (!request.isEmpty() && !primary) {
         // The first copy may still be starting; give it a few seconds to listen.
         for (int attempt = 0; attempt < 20; ++attempt) {
-            if (browserlink::forwardToRunningInstance(browserLink)) return 0;
+            if (browserlink::forwardToRunningInstance(request)) return 0;
             QThread::msleep(250);
         }
     }
@@ -185,14 +191,31 @@ int main(int argc, char* argv[])
             openShared();
         });
 #else
-        window.show();
+        auto* backgroundMode = new BackgroundMode(window);
+        auto* settingsView = window.findChild<lf::ui::SettingsView*>();
+        settingsView->addGroup(backgroundMode);
+        QObject::connect(backgroundMode, &BackgroundMode::windowHidden, &window, [&controller] {
+            if (controller.playback().state() == lf::PlaybackState::Playing) controller.playback().setPaused(true);
+        });
+        QObject::connect(settingsView, &lf::ui::SettingsView::updateAvailable, backgroundMode, [backgroundMode](const QString& version) {
+            backgroundMode->notifyIfHidden(QStringLiteral("Media Suite %1 is available. Open Settings to download the update.").arg(version));
+        });
+        if (background) backgroundMode->startHidden();
+        else window.show();
         // Claude's connector (MediaSuiteMcp.exe) talks to the first Media Suite of this Windows user.
         control::Server controlServer(window, controller);
         if (primary) {
-            if (controlServer.listen()) control::recordApplication(QCoreApplication::applicationFilePath());
-            else qWarning("The Claude connector socket could not be opened.");
+            if (controlServer.listen()) {
+                control::recordApplication(QCoreApplication::applicationFilePath());
+                backgroundMode->setConnectorRunning(true);
+            } else {
+                qWarning("The Claude connector socket could not be opened.");
+            }
         }
-        QObject::connect(&linkServer, &browserlink::Server::linkReceived, &window, [&window](const QString& link) { browserlink::open(window, link); });
+        QObject::connect(&linkServer, &browserlink::Server::linkReceived, &window, [&window, backgroundMode](const QString& link) {
+            if (link == browserlink::kShowWindow) backgroundMode->showWindow();
+            else browserlink::open(window, link);
+        });
         if (!browserLink.isEmpty())
             QTimer::singleShot(0, &window, [&window, browserLink] { browserlink::open(window, browserLink); });
 #endif

@@ -1,6 +1,6 @@
 ; Media Suite Windows installer. Build with scripts/make-suite-release.ps1.
 #ifndef AppVersion
-  #define AppVersion "1.9.0"
+  #define AppVersion "1.10.0"
 #endif
 #ifndef SourceDir
   #define SourceDir "..\dist\MediaSuite-" + AppVersion
@@ -49,6 +49,8 @@ Source: "{#SourceDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs 
 [Registry]
 ; Media Suite records its location here for the Claude connector; remove it with the app.
 Root: HKCU; Subkey: "Software\MediaSuite\Claude"; Flags: uninsdeletekey dontcreatekey
+; Settings > Background writes this one.
+Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: none; ValueName: "Media Suite"; Flags: uninsdeletevalue dontcreatekey
 ; mediasuite:// links from the browser extension open Media Suite with --open-link.
 Root: HKA; Subkey: "Software\Classes\mediasuite"; ValueType: string; ValueName: ""; ValueData: "URL:Media Suite"; Flags: uninsdeletekey
 Root: HKA; Subkey: "Software\Classes\mediasuite"; ValueType: string; ValueName: "URL Protocol"; ValueData: ""

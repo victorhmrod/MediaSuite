@@ -100,6 +100,7 @@ void open(QWidget& window, const QString& link)
     }
     if (auto* navigation = window.findChild<QToolButton*>(QStringLiteral("nav_downloads"))) navigation->click();
     if (window.isMinimized()) window.showNormal();
+    else window.show();
     window.raise();
     window.activateWindow();
     if (auto* downloads = window.findChild<DownloadsView*>())

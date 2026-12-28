@@ -1,4 +1,5 @@
 #include "ApplicationController.h"
+#include "BackgroundMode.h"
 #include "BrowserLink.h"
 #include "ControlServer.h"
 #include "DownloadsView.h"
@@ -626,6 +627,33 @@ private slots:
     }
 
     // Claude's connector end to end: MediaSuiteMcp.exe over stdio, the control socket and the real window.
+    void backgroundOptions()
+    {
+        const QString root = QStringLiteral("HKEY_CURRENT_USER\\Software\\MediaSuiteTests-") + QUuid::createUuid().toString(QUuid::WithoutBraces);
+        QSettings(QStringLiteral("MediaSuite"), QCoreApplication::applicationName()).remove(QStringLiteral("background"));
+        const auto cleanup = qScopeGuard([&] {
+            QSettings(root, QSettings::NativeFormat).clear();
+            QSettings(QStringLiteral("MediaSuite"), QCoreApplication::applicationName()).remove(QStringLiteral("background"));
+        });
+        const auto runValue = [&] { return QSettings(root + QStringLiteral("\\Run"), QSettings::NativeFormat).value(QStringLiteral("Media Suite")).toString(); };
+        QWidget window;
+        {
+            BackgroundMode mode(window, nullptr, root);
+            auto* autostart = mode.findChild<QCheckBox*>(QStringLiteral("StartWithWindows"));
+            auto* tray = mode.findChild<QCheckBox*>(QStringLiteral("CloseToTray"));
+            QVERIFY(!autostart->isChecked() && !tray->isChecked());
+            QVERIFY(runValue().isEmpty());
+            autostart->setChecked(true);
+            QVERIFY(tray->isChecked());
+            QVERIFY(runValue().startsWith(QLatin1Char('"')) && runValue().endsWith(QStringLiteral("\" --background")));
+        }
+        BackgroundMode mode(window, nullptr, root);
+        auto* autostart = mode.findChild<QCheckBox*>(QStringLiteral("StartWithWindows"));
+        QVERIFY(autostart->isChecked() && mode.findChild<QCheckBox*>(QStringLiteral("CloseToTray"))->isChecked());
+        autostart->setChecked(false);
+        QVERIFY(runValue().isEmpty());
+    }
+
     void claudeConnector()
     {
         QTemporaryDir temp;

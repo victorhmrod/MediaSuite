@@ -12,12 +12,12 @@ files without switching applications. The interface and documentation are in Eng
 Get the Windows x64 installer or the Android app from the
 [latest release](https://github.com/victorhmrod/MediaSuite/releases/latest):
 
-- **MediaSuite-1.9.0-setup.exe** installs for your user account by default, adds a
+- **MediaSuite-1.10.0-setup.exe** installs for your user account by default, adds a
   Start Menu shortcut, and supports uninstalling from Windows Settings.
-- **MediaSuite-1.9.0-win64.zip** is portable: extract it and run `MediaSuite.exe`.
-- **MediaSuite-1.9.0-android-arm64.apk** is for Android 8 or later on 64-bit ARM
+- **MediaSuite-1.10.0-win64.zip** is portable: extract it and run `MediaSuite.exe`.
+- **MediaSuite-1.10.0-android-arm64.apk** is for Android 8 or later on 64-bit ARM
   phones and tablets (see [Android version](#android-version)).
-- **MediaSuite-Claude-1.9.0.mcpb** adds Media Suite to Claude Desktop (see below).
+- **MediaSuite-Claude-1.10.0.mcpb** adds Media Suite to Claude Desktop (see below).
 - **SHA256SUMS.txt** contains checksums for the downloads.
 
 Python and Qt are bundled. FFmpeg and FFprobe are included in the published
@@ -58,6 +58,8 @@ package. Some websites need Node.js or Deno on PATH. PDF, document, archive, and
 - **Claude connector:** ask Claude Desktop or Claude Code to download a video,
   convert a file, or find and play something from your library. Media Suite does
   the work in its own window and opens when needed.
+- **Background mode on Windows:** start hidden with Windows and close to an icon next
+  to the clock, so Claude can use Media Suite at any time. Both are options in Settings.
 - **Update discovery:** automatically check GitHub releases at startup, with no
   token needed for this public repository, download a SHA-256-verified installer,
   and choose when to install. A read-only token in Settings is optional and only
@@ -75,7 +77,7 @@ using an existing data folder.
 
 Install Media Suite 1.7.0 or later first, and open it once.
 
-- **Claude Desktop:** download `MediaSuite-Claude-1.9.0.mcpb` from the release
+- **Claude Desktop:** download `MediaSuite-Claude-1.10.0.mcpb` from the release
   and install it on Claude's extensions page. If your Claude has no such page,
   add the connector to `claude_desktop_config.json` instead, with the folder
   where Media Suite is installed, then close Claude completely and reopen it:

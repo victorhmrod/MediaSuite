@@ -29,6 +29,9 @@ bool claimPrimaryInstance();
 // The link after --open-link, or an empty string.
 QString linkFromArguments(const QStringList& arguments);
 
+// Sent instead of a link when Media Suite is opened again: the running one shows its window, which may be hidden.
+inline const QString kShowWindow = QStringLiteral("show");
+
 // Hands the link to a running Media Suite. Returns false when none is listening.
 bool forwardToRunningInstance(const QString& link);
 

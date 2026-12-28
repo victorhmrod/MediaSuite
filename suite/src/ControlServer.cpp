@@ -270,6 +270,7 @@ QJsonObject Server::playMedia(const QJsonObject& arguments)
     // After the reply: starting playback can ask whether to resume, in a dialog that waits for the user.
     QTimer::singleShot(0, &m_window, [this, kind, id] {
         if (m_window.isMinimized()) m_window.showNormal();
+        else m_window.show();
         m_window.raise();
         m_window.activateWindow();
         kind == QStringLiteral("movie") ? m_window.playMovie(id) : m_window.playShow(id);

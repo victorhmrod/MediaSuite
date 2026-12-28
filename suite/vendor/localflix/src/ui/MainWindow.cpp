@@ -214,7 +214,11 @@ void MainWindow::buildUi()
             arguments << QStringLiteral("/ALLUSERS") << QStringLiteral("/DIR=") + QDir::toNativeSeparators(directory);
         if (!machineInstall && !userLocation.isEmpty() && QDir(userLocation) == QDir(directory))
             arguments << QStringLiteral("/CURRENTUSER") << QStringLiteral("/DIR=") + QDir::toNativeSeparators(directory);
-        if (!close()) return;
+        setProperty("exiting", true);  // not to the icon next to the clock (BackgroundMode)
+        if (!close()) {
+            setProperty("exiting", false);
+            return;
+        }
         if (!QProcess::startDetached(installer, arguments))
             QMessageBox::critical(nullptr, QStringLiteral("Application update"), QStringLiteral("Could not launch the installer. You can restart Media Suite and try again."));
 #endif
